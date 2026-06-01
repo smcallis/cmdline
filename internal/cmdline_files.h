@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "internal/cmdline_error.h"
+#include "cmdline_error.h"
 
 // Defines runtime file helpers used by argv parsing. Response file expansion
 // follows GCC semantics: an argv token starting with '@' is replaced by tokens
