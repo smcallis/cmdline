@@ -20,11 +20,11 @@ add_custom_target(
 set(
     CMDLINE_FORMAT_FILES
     cmdline.h
-    cmdline_files.h
     example.cc
     internal/cmdline_check.h
     internal/cmdline_error.h
     internal/cmdline_faces.h
+    internal/cmdline_files.h
     internal/cmdline_match.h
     internal/cmdline_model.h
     internal/cmdline_parse.h
