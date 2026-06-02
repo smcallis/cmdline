@@ -46,13 +46,14 @@ template <SpecType Type, size_t kCapacity>
 constexpr bool value_parses(
     std::string_view source, TextRange value, bool unescape) {
     std::array<char, kCapacity> text{};
-    size_t count = 0;
-    for (size_t i = 0; i < value.size; ++i) {
-        char ch = source[value.begin + i];
-        if (unescape && ch == '\\' && i + 1 < value.size &&
-            (source[value.begin + i + 1] == '"' ||
-             source[value.begin + i + 1] == '\\')) {
-            text[count++] = source[value.begin + i + 1];
+    size_t count       = 0;
+    const size_t begin = static_cast<size_t>(value.begin);
+    const size_t size  = static_cast<size_t>(value.size);
+    for (size_t i = 0; i < size; ++i) {
+        char ch = source[begin + i];
+        if (unescape && ch == '\\' && i + 1 < size &&
+            (source[begin + i + 1] == '"' || source[begin + i + 1] == '\\')) {
+            text[count++] = source[begin + i + 1];
             ++i;
             continue;
         }

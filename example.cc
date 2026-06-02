@@ -22,16 +22,18 @@ int main(int argc, const char* argv[]) {
           --verbose/-v+         Increase logging verbosity
     )">(argc, argv);
 
-    const std::string& source             = cmdline.arg<"source">();
-    const std::string& dest               = cmdline.arg<"dest">();
-    const std::vector<std::string>& paths = cmdline.arg<"paths">();
+    [[maybe_unused]] const std::string& source = cmdline.arg<"source">();
+    [[maybe_unused]] const std::string& dest   = cmdline.arg<"dest">();
+    [[maybe_unused]] const std::vector<std::string>& paths =
+        cmdline.arg<"paths">();
 
-    const std::string& config            = cmdline.opt<"--config">();
-    const std::string& format            = cmdline.opt<"--format">();
-    const std::vector<std::string>& tags = cmdline.opt<"--tag">();
+    [[maybe_unused]] const std::string& config = cmdline.opt<"--config">();
+    [[maybe_unused]] const std::string& format = cmdline.opt<"--format">();
+    [[maybe_unused]] const std::vector<std::string>& tags =
+        cmdline.opt<"--tag">();
 
-    bool dry_run  = cmdline.opt<"--dry-run">();
-    int verbosity = cmdline.opt<"-v">();
+    [[maybe_unused]] bool dry_run  = cmdline.opt<"--dry-run">();
+    [[maybe_unused]] int verbosity = cmdline.opt<"-v">();
 
     // return sync_files(
     //     source, dest, paths, config, format, tags, dry_run, verbosity);
