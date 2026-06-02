@@ -16,6 +16,9 @@ int main(int argc, const char* argv[]) {
 
         _Options
           --config/-c=<input>   Config file [env: SYNC_CONFIG] [default: sync.toml]
+            Use this for workspace-specific include rules, output filters, and
+            deployment defaults.
+
           --format=[json|text]  Output format [default: text]
           --tag/-t=<tag>+       Attach one or more tags
           --dry-run             Print planned work without writing files

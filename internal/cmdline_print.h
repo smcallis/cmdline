@@ -329,7 +329,7 @@ inline size_t positional_description_column(
     size_t column = 0;
     for (const SpecLine& line : lines) {
         if (line.type == LineType::kArg) {
-            column = std::max(column, 2 + line.pos_arg.usage_width() + 2);
+            column = std::max(column, line.pos_arg.usage_width() + 2);
         }
     }
     return column;
@@ -500,10 +500,9 @@ struct UsageWriter {
     void append_positional(const PosArg& arg, size_t indent) {
         std::string token = arg_usage_token(arg);
         append_line_prefix(indent);
-        output += "  " + token;
+        output += token;
 
-        append_spaces(
-            output, indent + 2 + arg.usage_width(), indent + columns.arg);
+        append_spaces(output, indent + arg.usage_width(), indent + columns.arg);
         output += arg.description + "\n";
     }
 
