@@ -213,18 +213,23 @@ enum class ValueOrigin {
 // environment values, and default values carry source lines that can be printed
 // directly.
 struct ValueLocation {
-    ValueOrigin origin     = ValueOrigin::kUnknown;
-    bool has_location      = false;
-    size_t argument_index  = 0;
-    size_t argument_offset = 0;
-    std::string source_name;
-    size_t source_row = 0;
-    std::string source_line;
-    size_t source_column = 0;
+    ValueOrigin origin      = ValueOrigin::kUnknown;
+    bool has_location       = false;
+    size_t argument_index   = 0;
+    size_t argument_offset  = 0;
+    std::string source_name = {};
+    size_t source_row       = 0;
+    std::string source_line = {};
+    size_t source_column    = 0;
 
     // Builds a source location for one argv value.
     static ValueLocation argv(size_t index, size_t offset = 0) {
-        return {ValueOrigin::kArgv, true, index, offset};
+        return {
+            .origin          = ValueOrigin::kArgv,
+            .has_location    = true,
+            .argument_index  = index,
+            .argument_offset = offset,
+        };
     }
 
     // Builds a source location for one response file token.
@@ -233,6 +238,7 @@ struct ValueLocation {
         size_t column) {
         return {
             .origin        = ValueOrigin::kResponseFile,
+            .has_location  = true,
             .source_name   = std::string(name),
             .source_row    = row,
             .source_line   = std::string(line),
@@ -309,18 +315,18 @@ enum class CmdlineErrorType {
 
 // Stores structured runtime error details until the print layer formats them.
 struct CmdlineErrorInfo {
-    CmdlineErrorType type = CmdlineErrorType::kNone;
-    std::string subject;
-    std::string value;
-    std::string type_name;
-    std::string reason;
-    std::vector<std::string> choices;
+    CmdlineErrorType type            = CmdlineErrorType::kNone;
+    std::string subject              = {};
+    std::string value                = {};
+    std::string type_name            = {};
+    std::string reason               = {};
+    std::vector<std::string> choices = {};
 };
 
 // Builds error details for failures centered on a subject like an option name.
 inline CmdlineErrorInfo subject_info(
     CmdlineErrorType type, std::string_view subject) {
-    return CmdlineErrorInfo{
+    return {
         .type    = type,
         .subject = std::string(subject),
     };
@@ -329,7 +335,7 @@ inline CmdlineErrorInfo subject_info(
 // Builds error details for failures centered on a bad argv value.
 inline CmdlineErrorInfo value_info(
     CmdlineErrorType type, std::string_view value) {
-    return CmdlineErrorInfo{
+    return {
         .type  = type,
         .value = std::string(value),
     };
@@ -339,7 +345,7 @@ inline CmdlineErrorInfo value_info(
 inline CmdlineErrorInfo choice_info(
     std::string_view subject, std::string_view value,
     std::vector<std::string> choices) {
-    return CmdlineErrorInfo{
+    return {
         .type    = CmdlineErrorType::kBadChoice,
         .subject = std::string(subject),
         .value   = std::string(value),
@@ -351,7 +357,7 @@ inline CmdlineErrorInfo choice_info(
 inline CmdlineErrorInfo typed_value_info(
     std::string_view name, std::string_view type_name, std::string_view value,
     std::string_view reason) {
-    return CmdlineErrorInfo{
+    return {
         .type      = CmdlineErrorType::kInvalidValue,
         .subject   = std::string(name),
         .value     = std::string(value),
@@ -362,9 +368,9 @@ inline CmdlineErrorInfo typed_value_info(
 
 // Describes a command-line parse or validation failure.
 struct CmdlineError {
-    ErrorCode code = ErrorCode::kNothing;
-    CmdlineErrorInfo info;
-    ValueLocation location;
+    ErrorCode code         = ErrorCode::kNothing;
+    CmdlineErrorInfo info  = {};
+    ValueLocation location = {};
 };
 
 // There's no great way to generate compile time error information in C++. The

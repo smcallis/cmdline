@@ -64,6 +64,11 @@ struct TypeList {
 
     // Returns the last type index whose type name matches `name`.
     static constexpr size_t index(std::string_view name) {
+        if constexpr (sizeof...(Types) == 0) {
+            (void)name;
+            return 0;
+        }
+
         std::array<bool, sizeof...(Types)> matches = {
             (name == Types::name)...  //
         };

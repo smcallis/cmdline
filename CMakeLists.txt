@@ -7,6 +7,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(
+    CMDLINE_WARNINGS_AS_ERRORS
+    "Treat cmdline project warnings as errors"
+    OFF)
+
 find_package(fmt REQUIRED CONFIG)
 
 add_custom_target(
@@ -55,6 +60,24 @@ else()
         VERBATIM)
 endif()
 
+function(cmdline_enable_warnings target)
+    target_compile_options(
+        ${target}
+        PRIVATE
+        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wall>
+        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wextra>
+        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>
+        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>)
+
+    if(CMDLINE_WARNINGS_AS_ERRORS)
+        target_compile_options(
+            ${target}
+            PRIVATE
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Werror>
+            $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/WX>)
+    endif()
+endfunction()
+
 add_library(cmdline INTERFACE)
 target_include_directories(cmdline INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(cmdline INTERFACE fmt::fmt)
@@ -62,6 +85,7 @@ target_compile_features(cmdline INTERFACE cxx_std_20)
 
 add_executable(example example.cc)
 target_link_libraries(example PRIVATE cmdline)
+cmdline_enable_warnings(example)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -78,6 +102,7 @@ if(BUILD_TESTING)
         cmdline
         GTest::gtest
         GTest::gtest_main)
+    cmdline_enable_warnings(cmdline_tests)
 
     gtest_discover_tests(cmdline_tests)
 

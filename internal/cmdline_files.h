@@ -21,8 +21,8 @@ namespace cmd::detail {
 
 // Stores one argv token after response-file expansion.
 struct ResponseToken {
-    std::string value;
-    ValueLocation location;
+    std::string value      = {};
+    ValueLocation location = {};
 };
 
 // Tracks the current source position while tokenizing a response file.
