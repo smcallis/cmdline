@@ -108,22 +108,28 @@ TEST(CmdlineParserTest, JoinSpecsNormalizesEachSpecBeforeConcatenating) {
     EXPECT_EQ(spec->args[0].name.view(spec->source), "input");
 }
 
-TEST(CmdlineParserTest, LineIndentFollowsLeadingWhitespace) {
+TEST(CmdlineParserTest, ItemLinesUseOwnedIndentAndContinuationsShift) {
     constexpr auto spec = parse_spec<R"(_Top
   _Second
     --flag
-    Raw text)">();
+        Flag details
+    <input>
+        Input details)">();
 
     ASSERT_TRUE(spec.has_value());
-    ASSERT_EQ(spec->nline, 4);
+    ASSERT_EQ(spec->nline, 6);
     EXPECT_EQ(spec->lines[0].text.view(spec->source), "Top");
     EXPECT_EQ(spec->lines[0].indent, 0);
     EXPECT_EQ(spec->lines[1].text.view(spec->source), "Second");
     EXPECT_EQ(spec->lines[1].indent, 2);
     EXPECT_EQ(spec->lines[2].type, LineType::kOption);
-    EXPECT_EQ(spec->lines[2].indent, 4);
-    EXPECT_EQ(spec->lines[3].text.view(spec->source), "Raw text");
-    EXPECT_EQ(spec->lines[3].indent, 4);
+    EXPECT_EQ(spec->lines[2].indent, 2);
+    EXPECT_EQ(spec->lines[3].text.view(spec->source), "Flag details");
+    EXPECT_EQ(spec->lines[3].indent, 6);
+    EXPECT_EQ(spec->lines[4].type, LineType::kArg);
+    EXPECT_EQ(spec->lines[4].indent, 2);
+    EXPECT_EQ(spec->lines[5].text.view(spec->source), "Input details");
+    EXPECT_EQ(spec->lines[5].indent, 6);
 }
 
 TEST(CmdlineCheckTest, ReportsCompileTimeValidationErrors) {

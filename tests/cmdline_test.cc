@@ -446,19 +446,32 @@ TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
         short_plain.find("Print this message and exit."), std::string::npos);
 }
 
-TEST(CmdlineTest, UsagePreservesManualIndentation) {
+TEST(CmdlineTest, UsageOwnsItemIndentAndShiftsContinuations) {
     std::string plain = strip_ansi(rendered_usage<R"(
         _Top
           _Second
+            <input>  Input.
+                     Continued input text.
             --flag  Flag.
+                    Continued flag text.
         _Back
         --root  Root.
+                Continued root text.
     )">("tool"));
     EXPECT_NE(plain.find("\n │  Top\n"), std::string::npos);
     EXPECT_NE(plain.find("\n │    Second\n"), std::string::npos);
-    EXPECT_NE(plain.find("\n │      --flag"), std::string::npos);
+    EXPECT_NE(plain.find("\n │    <input>"), std::string::npos);
+    EXPECT_EQ(plain.find("\n │      <input>"), std::string::npos);
+    EXPECT_NE(
+        plain.find("\n │             Continued input text."),
+        std::string::npos);
+    EXPECT_NE(plain.find("\n │    --flag"), std::string::npos);
+    EXPECT_NE(
+        plain.find("\n │            Continued flag text."), std::string::npos);
     EXPECT_NE(plain.find("\n │  Back\n"), std::string::npos);
-    EXPECT_NE(plain.find("\n │  --root"), std::string::npos);
+    EXPECT_NE(plain.find("\n │    --root"), std::string::npos);
+    EXPECT_NE(
+        plain.find("\n │            Continued root text."), std::string::npos);
 }
 
 TEST(CmdlineTest, UsageUnescapesDescriptionBrackets) {

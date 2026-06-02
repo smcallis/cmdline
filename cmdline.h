@@ -54,8 +54,10 @@ namespace cmd {
 // The spec is ordinary text with a small amount of markup in it to define the
 // arguments and options for the program. Common leading whitespace is removed,
 // and an initial leading blank line is ignored so that the C++ raw string can
-// start on its own line. After that, blank lines and manual indentation are
-// preserved in the generated help text.
+// start on its own line. Argument and option rows are formatted with a
+// two-space help indent. Other lines keep their manual indentation, with
+// continuation lines shifted by the same amount as the argument or option line
+// they follow.
 //
 // The spec is parsed and checked at compile-time to ensure correctness and
 // accessors are generated for each argument and option with a type to match
@@ -74,14 +76,15 @@ namespace cmd {
 //
 //   Raw text
 //     Lines whose first non-space character is not `_`, `<`, or `-` are copied
-//     into the generated help output. Empty lines are preserved.
+//     into the generated help output. Empty lines are preserved. Raw text that
+//     immediately follows an argument or option is shifted with that item so
+//     continuation text stays aligned.
 //
 //   Headings
 //     A line whose first non-space character is `_` is printed as a heading.
 //     That marker is stripped before formatting and printing the heading
 //     text. Headings are display-only and do not create sections or affect
-//     sorting. Indentation is manual, so indent headings and any lines below
-//     them directly in the spec.
+//     sorting. Indentation is manual.
 //
 //   Positional arguments
 //     Positional arguments are values that the user must provide in-order on
