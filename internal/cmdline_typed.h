@@ -113,12 +113,37 @@ template <FixedString kSpecText>
 consteval auto checked_spec() {
     constexpr auto parsed = parse_spec<kSpecText>();
     if constexpr (!parsed) {
-        fail<kSpecText, parsed.error()>();
+        constexpr ParseError error = parsed.error();
+        using Diagnostic =
+            SpecErrorAt<error.location.line, error.location.column, error.type>;
+#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
+    __cpp_static_assert >= 202306L
+        static_assert(
+            kAlwaysFalse<Diagnostic>, make_static_assert_message<
+                                          kSpecText, error.location.line,
+                                          error.location.column, error.type>());
+#else
+        static_assert(
+            kAlwaysFalse<Diagnostic>, "invalid command-line specification");
+#endif
         return empty_parsed_spec<kSpecText>();
     } else {
         constexpr ParseStatus checked = check_spec(*parsed);
         if constexpr (!checked) {
-            fail<kSpecText, checked.error()>();
+            constexpr ParseError error = checked.error();
+            using Diagnostic           = SpecErrorAt<
+                          error.location.line, error.location.column, error.type>;
+#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
+    __cpp_static_assert >= 202306L
+            static_assert(
+                kAlwaysFalse<Diagnostic>,
+                make_static_assert_message<
+                    kSpecText, error.location.line, error.location.column,
+                    error.type>());
+#else
+            static_assert(
+                kAlwaysFalse<Diagnostic>, "invalid command-line specification");
+#endif
             return empty_parsed_spec<kSpecText>();
         } else {
             return *parsed;
@@ -126,13 +151,21 @@ consteval auto checked_spec() {
     }
 }
 
+// Owns the single checked parse for a spec text without putting the parsed
+// object in the public Cmdline type.
+template <FixedString kSpecText>
+struct ValidatedSpec {
+    static constexpr auto raw   = checked_spec<kSpecText>();
+    static constexpr bool valid = raw.valid;
+};
+
 // Holds the compile-time form of a parsed and checked spec after value type
 // names have been resolved. This is the layer used by typed accessors and
 // compile-time default validation.
-template <auto kParsed, SpecTypeList... Lists>
-struct TypedSpec {
+template <FixedString kSpecText, SpecTypeList... Lists>
+struct TypedSpecImpl {
     // The syntax-level parsed spec this type layer adapts.
-    static constexpr auto raw     = kParsed;
+    static constexpr auto raw     = ValidatedSpec<kSpecText>::raw;
     static constexpr size_t nline = raw.nline;
     static constexpr size_t narg  = raw.narg;
     static constexpr size_t nopt  = raw.nopt;
@@ -240,14 +273,14 @@ struct TypedSpec {
                     raw.source, opt.default_value, split_defaults);
 
             constexpr TextRange invalid = detail::invalid_typed_default<
-                Type, TypedSpec, default_values, opt.default_quoted>();
+                Type, TypedSpecImpl, default_values, opt.default_quoted>();
 
             if constexpr (invalid) {
                 constexpr SourceLocation location =
                     location_for(raw.source, invalid.begin);
 
                 fail_parsed<
-                    raw,
+                    raw.source,
                     ParseError{location, ParseError::kInvalidDefaultValue}>();
             }
         }
@@ -333,24 +366,22 @@ struct TypedSpec {
     // Data tuple used by Cmdline after parsing options.
     using OptDataTuple =
         decltype(opt_data_tuple(std::make_index_sequence<nopt>{}));
-
-    // Selects the result type for a positional argument accessor.
-    template <FixedString kName>
-    using ArgResult = ArgData<arg_index<kName>()>;
-
-    // Selects the result type for an option accessor.
-    template <FixedString kName>
-    static constexpr auto opt_result_type() {
-        if constexpr (is_help_name(kName.view())) {
-            return std::type_identity<bool>{};
-        } else {
-            return std::type_identity<OptData<opt_index<kName>()>>{};
-        }
-    }
-
-    // Selects the result type for an option accessor or built-in help.
-    template <FixedString kName>
-    using OptResult = typename decltype(opt_result_type<kName>())::type;
 };
+
+namespace detail {
+
+struct InvalidTypedSpec {};
+
+template <FixedString kSpecText, SpecTypeList... Lists>
+struct TypedSpecSelector {
+    using type = std::conditional_t<
+        ValidatedSpec<kSpecText>::valid, TypedSpecImpl<kSpecText, Lists...>,
+        InvalidTypedSpec>;
+};
+
+}  // namespace detail
+
+template <FixedString kSpecText, SpecTypeList... Lists>
+using TypedSpec = typename detail::TypedSpecSelector<kSpecText, Lists...>::type;
 
 }  // namespace cmd
