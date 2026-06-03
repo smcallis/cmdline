@@ -25,6 +25,10 @@ enum class LineType {
     kOption,
 };
 
+// Indentation added to generated argument and option rows after the last
+// section heading.
+inline constexpr size_t kUsageItemIndent = 2;
+
 // Classifies the value grammar accepted by an option.
 enum class ValueType {
     kNone = 0,

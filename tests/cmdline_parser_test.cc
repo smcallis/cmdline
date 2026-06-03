@@ -123,13 +123,13 @@ TEST(CmdlineParserTest, ItemLinesUseOwnedIndentAndContinuationsShift) {
     EXPECT_EQ(spec->lines[1].text.view(spec->source), "Second");
     EXPECT_EQ(spec->lines[1].indent, 2);
     EXPECT_EQ(spec->lines[2].type, LineType::kOption);
-    EXPECT_EQ(spec->lines[2].indent, 2);
+    EXPECT_EQ(spec->lines[2].indent, 4);
     EXPECT_EQ(spec->lines[3].text.view(spec->source), "Flag details");
-    EXPECT_EQ(spec->lines[3].indent, 6);
+    EXPECT_EQ(spec->lines[3].indent, 8);
     EXPECT_EQ(spec->lines[4].type, LineType::kArg);
-    EXPECT_EQ(spec->lines[4].indent, 2);
+    EXPECT_EQ(spec->lines[4].indent, 4);
     EXPECT_EQ(spec->lines[5].text.view(spec->source), "Input details");
-    EXPECT_EQ(spec->lines[5].indent, 6);
+    EXPECT_EQ(spec->lines[5].indent, 8);
 }
 
 TEST(CmdlineCheckTest, ReportsCompileTimeValidationErrors) {
