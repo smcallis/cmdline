@@ -219,8 +219,23 @@ inline std::vector<SpecLine> lines_with_help(
         }
     }
 
-    std::vector<SpecLine> result = lines;
-    result.push_back(SpecLine::make_option(help_option()));
+    std::vector<SpecLine> result;
+    result.reserve(lines.size() + 2);
+
+    bool inserted = false;
+    for (const SpecLine& line : lines) {
+        if (!inserted && line.type == LineType::kOption) {
+            result.push_back(SpecLine::make_option(help_option(), line.indent));
+            result.push_back(SpecLine::make_blank());
+            inserted = true;
+        }
+        result.push_back(line);
+    }
+
+    if (!inserted) {
+        result.push_back(
+            SpecLine::make_option(help_option(), kUsageItemIndent));
+    }
     return result;
 }
 

@@ -200,6 +200,24 @@ auto runtime_cmdline(std::span<const UsageFace> faces = {}) {
     return Cmdline<kSpecText, Lists...>::help(1, argv, faces);
 }
 
+size_t final_rail_column(std::string_view output, std::string_view token) {
+    size_t line_begin = output.find(token);
+    EXPECT_NE(line_begin, std::string_view::npos) << token;
+    if (line_begin == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    size_t line_end = output.find('\n', line_begin + 1);
+    if (line_end == std::string_view::npos) {
+        line_end = output.size();
+    }
+
+    std::string_view line = output.substr(line_begin, line_end - line_begin);
+    size_t column         = line.rfind("│");
+    EXPECT_NE(column, std::string_view::npos) << line;
+    return column;
+}
+
 // Returns a unique temporary response-file path for one test process.
 std::string next_response_file_path() {
     static int next = 0;
@@ -408,6 +426,23 @@ TEST(CmdlineTest, UsageFormatsExpectedText) {
     EXPECT_NE(plain.find("+│ Repeatable tags."), std::string::npos);
     EXPECT_NE(plain.find(">│ Toggleable feature."), std::string::npos);
     EXPECT_NE(plain.find("│ Output format."), std::string::npos);
+
+    size_t help_row   = plain.find("\n │    --help/-h");
+    size_t config_row = plain.find("\n │    --config/-c=");
+    ASSERT_NE(help_row, std::string::npos);
+    ASSERT_NE(config_row, std::string::npos);
+    EXPECT_LT(help_row, config_row);
+
+    size_t help_end = plain.find('\n', help_row + 1);
+    ASSERT_NE(help_end, std::string::npos);
+    EXPECT_EQ(plain.find("\n │\n", help_end), help_end);
+
+    size_t option_rail = final_rail_column(plain, "\n │    --config/-c=");
+    EXPECT_EQ(
+        final_rail_column(plain, "\n │    --format/-f=[json|yaml]"),
+        option_rail);
+    EXPECT_EQ(final_rail_column(plain, "\n │    --tag/-t="), option_rail);
+    EXPECT_EQ(final_rail_column(plain, "\n │    --help/-h"), option_rail);
 }
 
 TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
@@ -419,6 +454,7 @@ TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
 
     EXPECT_NE(long_plain.find("--help"), std::string::npos);
     EXPECT_NE(long_plain.find("Show custom help."), std::string::npos);
+    EXPECT_EQ(long_plain.find("\n │\n │    --dry-run"), std::string::npos);
     EXPECT_EQ(
         long_plain.find("Print this message and exit."), std::string::npos);
 
@@ -460,18 +496,36 @@ TEST(CmdlineTest, UsageOwnsItemIndentAndShiftsContinuations) {
     )">("tool"));
     EXPECT_NE(plain.find("\n │  Top\n"), std::string::npos);
     EXPECT_NE(plain.find("\n │    Second\n"), std::string::npos);
-    EXPECT_NE(plain.find("\n │    <input>"), std::string::npos);
-    EXPECT_EQ(plain.find("\n │      <input>"), std::string::npos);
+    EXPECT_NE(plain.find("\n │      <input>"), std::string::npos);
+    EXPECT_EQ(plain.find("\n │    <input>"), std::string::npos);
+    EXPECT_NE(plain.find("Continued input text."), std::string::npos);
+    EXPECT_NE(plain.find("\n │      --flag"), std::string::npos);
     EXPECT_NE(
-        plain.find("\n │             Continued input text."),
-        std::string::npos);
-    EXPECT_NE(plain.find("\n │    --flag"), std::string::npos);
-    EXPECT_NE(
-        plain.find("\n │            Continued flag text."), std::string::npos);
+        plain.find("\n │        Continued flag text."), std::string::npos);
     EXPECT_NE(plain.find("\n │  Back\n"), std::string::npos);
     EXPECT_NE(plain.find("\n │    --root"), std::string::npos);
-    EXPECT_NE(
-        plain.find("\n │            Continued root text."), std::string::npos);
+    EXPECT_NE(plain.find("\n │      Continued root text."), std::string::npos);
+}
+
+TEST(CmdlineTest, UsageSeparatesOptionBlocksWithContinuations) {
+    std::string plain = strip_ansi(rendered_usage<R"(
+        _Options
+          --first  First.
+            Continued first text.
+          --second  Second.
+    )">("tool"));
+
+    size_t first        = plain.find("\n │    --first");
+    size_t continuation = plain.find("\n │      Continued first text.");
+    size_t separator    = plain.find("\n │\n", continuation);
+    size_t second       = plain.find("\n │    --second", continuation);
+    ASSERT_NE(first, std::string::npos);
+    ASSERT_NE(continuation, std::string::npos);
+    ASSERT_NE(separator, std::string::npos);
+    ASSERT_NE(second, std::string::npos);
+    EXPECT_LT(first, continuation);
+    EXPECT_LT(continuation, separator);
+    EXPECT_LT(separator, second);
 }
 
 TEST(CmdlineTest, UsageUnescapesDescriptionBrackets) {

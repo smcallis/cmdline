@@ -186,8 +186,6 @@ struct LineSpec {
     size_t indent{};                  // Help indentation in display columns.
 };
 
-inline constexpr size_t kUsageItemIndent = 2;
-
 // Applies the same indentation delta to a continuation line that was applied to
 // its preceding argument or option line.
 constexpr size_t shifted_indent(size_t indent, std::ptrdiff_t delta) {
@@ -1053,10 +1051,11 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
         return TextRange::From(spec.source, line_text);
     };
 
-    size_t indent              = common_indent(source);
-    size_t offset              = 0;
-    std::ptrdiff_t item_delta  = 0;
-    bool has_item_continuation = false;
+    size_t indent                 = common_indent(source);
+    size_t offset                 = 0;
+    size_t current_section_indent = 0;
+    std::ptrdiff_t item_delta     = 0;
+    bool has_item_continuation    = false;
 
     while (!spec.source.empty() && offset <= spec.source.size()) {
         size_t line_end_offset = line_end_from_offset(spec.source, offset);
@@ -1085,7 +1084,8 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
                 !status) {
                 return Unexpected(status.error());
             }
-            has_item_continuation = false;
+            current_section_indent = line_indent;
+            has_item_continuation  = false;
 
         } else if (line_body.front() == '<') {
             auto parsed = parse_arg_line(spec, line_body);
@@ -1098,11 +1098,12 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
                 return Unexpected(index.error());
             }
 
-            item_delta = static_cast<std::ptrdiff_t>(kUsageItemIndent) -
+            size_t item_indent = current_section_indent + kUsageItemIndent;
+            item_delta         = static_cast<std::ptrdiff_t>(item_indent) -
                          static_cast<std::ptrdiff_t>(line_indent);
             has_item_continuation = true;
-            ParseStatus status    = add_line(
-                LineType::kArg, range(line_body), *index, kUsageItemIndent);
+            ParseStatus status =
+                add_line(LineType::kArg, range(line_body), *index, item_indent);
             if (!status) {
                 return Unexpected(status.error());
             }
@@ -1118,11 +1119,12 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
                 return Unexpected(index.error());
             }
 
-            item_delta = static_cast<std::ptrdiff_t>(kUsageItemIndent) -
+            size_t item_indent = current_section_indent + kUsageItemIndent;
+            item_delta         = static_cast<std::ptrdiff_t>(item_indent) -
                          static_cast<std::ptrdiff_t>(line_indent);
             has_item_continuation = true;
             ParseStatus status    = add_line(
-                LineType::kOption, range(line_body), *index, kUsageItemIndent);
+                LineType::kOption, range(line_body), *index, item_indent);
             if (!status) {
                 return Unexpected(status.error());
             }

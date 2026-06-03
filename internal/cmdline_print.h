@@ -335,26 +335,28 @@ inline size_t positional_description_column(
     return column;
 }
 
-// Returns the column where option descriptions should start.
-inline size_t option_description_column(const std::vector<SpecLine>& lines) {
+// Returns the absolute column where option description rails should start.
+inline size_t option_description_rail_column(
+    const std::vector<SpecLine>& lines) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
         if (line.type == LineType::kOption && !line.option.hidden) {
-            column = std::max(column, line.option.usage_width() + 3);
+            column =
+                std::max(column, line.indent + line.option.usage_width() + 2);
         }
     }
     return column;
 }
 
-// Returns the column where option attribute blocks should start.
+// Returns the absolute column where option attribute blocks should start.
 inline size_t option_attribute_column(
-    const std::vector<SpecLine>& lines, size_t desc_col) {
+    const std::vector<SpecLine>& lines, size_t rail_col) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
         if (line.type == LineType::kOption && !line.option.hidden &&
             !line.option.default_value.empty()) {
             column = std::max(
-                column, desc_col + 3 + line.option.description.size() + 2);
+                column, rail_col + 3 + line.option.description.size() + 2);
         }
     }
     return column;
@@ -363,7 +365,7 @@ inline size_t option_attribute_column(
 // Stores the precomputed alignment columns for usage text.
 struct UsageColumns {
     size_t arg{};   // Column where positional descriptions begin.
-    size_t opt{};   // Column where option descriptions begin.
+    size_t opt{};   // Column where option description rails begin.
     size_t attr{};  // Column where option attribute blocks begin.
 };
 
@@ -373,6 +375,9 @@ struct UsageWriter {
     const FaceMap& faces;
     UsageColumns columns;
     bool color{};
+    bool in_option_detail{};
+    bool pending_option_spacer{};
+    size_t option_detail_indent{};
 
     // Applies `face` to `text` when this writer emits styled output.
     std::string style(fmt::text_style face, std::string_view text) const {
@@ -508,12 +513,17 @@ struct UsageWriter {
 
     // Appends one option or switch help line.
     void append_option(const Option& option, size_t indent) {
+        if (pending_option_spacer) {
+            append_blank_line();
+            pending_option_spacer = false;
+        }
+
         std::string token = option_usage_token(option);
         append_line_prefix(indent);
         output += token;
 
         size_t column = indent + option.usage_width();
-        append_spaces(output, column, indent + columns.opt - 1);
+        append_spaces(output, column, columns.opt - 1);
 
         std::string marker = option_repeat_token(option);
         if (marker.empty()) {
@@ -523,17 +533,20 @@ struct UsageWriter {
         }
 
         output += style("cmdline-description-rail", "│") + " ";
-        column = indent + columns.opt + 2 + option.description.size();
+        column = columns.opt + 2 + option.description.size();
         output += option.description;
 
         if (!option.default_value.empty()) {
-            append_spaces(output, column, indent + columns.attr);
+            append_spaces(output, column, columns.attr);
             output += style("cmdline-attr-bracket", "[");
             output += style("cmdline-attr-default-label", "default: ");
             output += style("cmdline-attr-default-value", option.default_value);
             output += style("cmdline-attr-bracket", "]");
         }
         output += "\n";
+
+        in_option_detail     = true;
+        option_detail_indent = indent + 2;
     }
 
     // Returns a gutter-only blank line for the global usage rail.
@@ -546,6 +559,12 @@ struct UsageWriter {
 
     // Appends a global gutter line with no trailing content.
     void append_blank_line() { output += blank_line(); }
+
+    // Ends an option detail block without inserting an extra separator.
+    void reset_option_detail() {
+        in_option_detail      = false;
+        pending_option_spacer = false;
+    }
 
     // Replaces the final gutter-only line with a plain blank line.
     void float_bottom_blank_line() {
@@ -566,25 +585,34 @@ struct UsageWriter {
         switch (line.type) {
             case LineType::kBlank:  //
                 append_blank_line();
+                reset_option_detail();
                 break;
 
             case LineType::kHeading:
                 append_line_prefix(line.indent);
                 output += style("cmdline-heading", line.text) + "\n";
+                reset_option_detail();
                 break;
 
             case LineType::kRawText:
-                append_line_prefix(line.indent);
+                append_line_prefix(
+                    in_option_detail ? option_detail_indent : line.indent);
                 output += line.text + "\n";
+                if (in_option_detail) {
+                    pending_option_spacer = true;
+                }
                 break;
 
             case LineType::kArg:
                 append_positional(line.pos_arg, line.indent);
+                reset_option_detail();
                 break;
 
             case LineType::kOption:
                 if (!line.option.hidden) {
                     append_option(line.option, line.indent);
+                } else {
+                    reset_option_detail();
                 }
                 break;
         }
@@ -599,7 +627,7 @@ inline std::string usage_string(
     std::string output;
     std::vector<SpecLine> usage_lines = lines_with_help(lines);
 
-    size_t opt_col = option_description_column(usage_lines);
+    size_t opt_col = option_description_rail_column(usage_lines);
     UsageColumns columns{
         positional_description_column(usage_lines),
         opt_col,

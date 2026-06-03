@@ -6,6 +6,7 @@
 #include "cmdline.h"
 
 int main(int argc, const char* argv[]) {
+    // clang-format off
     auto cmdline = cmd::parse_cmdline<R"(
         Sync files to a destination.
 
@@ -16,14 +17,14 @@ int main(int argc, const char* argv[]) {
 
         _Options
           --config/-c=<input>   Config file [env: SYNC_CONFIG] [default: sync.toml]
-            Use this for workspace-specific include rules, output filters, and
-            deployment defaults.
-
+            Use this for workspace-specific include rules,
+            output filters, and deployment defaults.
           --format=[json|text]  Output format [default: text]
           --tag/-t=<tag>+       Attach one or more tags
           --dry-run             Print planned work without writing files
           --verbose/-v+         Increase logging verbosity
     )">(argc, argv);
+    // clang-format on
 
     [[maybe_unused]] const std::string& source = cmdline.arg<"source">();
     [[maybe_unused]] const std::string& dest   = cmdline.arg<"dest">();
