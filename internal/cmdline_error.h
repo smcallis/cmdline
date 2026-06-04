@@ -387,6 +387,16 @@ struct CmdlineError {
 template <size_t kLine, size_t kColumn, ParseError::Type Error>
 struct SpecErrorAt {};
 
+// Classifies compile-time accessor diagnostics.
+enum class AccessorErrorKind {
+    kArgument,
+    kOption,
+};
+
+// Wraps an invalid accessor spelling into a type for pre-C++26 diagnostics.
+template <AccessorErrorKind kKind, auto kName>
+struct AccessorError {};
+
 // Provides a dependent false value for delayed static assertions.
 template <typename>
 inline constexpr bool kAlwaysFalse = false;
@@ -435,56 +445,97 @@ consteval auto make_static_assert_message() {
 #endif
 
 #if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
-// Emits a source-context compile-time diagnostic for one parsed spec error.
-template <auto kSpecText, size_t kLine, size_t kColumn, ParseError::Type kType>
-consteval void fail() {
-    using Diagnostic = SpecErrorAt<kLine, kColumn, kType>;
+// Builds a focused diagnostic for an invalid typed accessor.
+template <AccessorErrorKind kKind, auto kName>
+consteval auto make_accessor_static_assert_message() {
+    constexpr std::string_view name = kName.view();
+    StaticString<name.size() + 256> message{
+        "\nInvalid command-line accessor:\n"  //
+    };
+
+    if constexpr (kKind == AccessorErrorKind::kArgument) {
+        message.append("unknown argument accessor: ");
+    } else {
+        message.append("unknown option accessor: ");
+    }
+    message.append(name, "\n\n");
+
+    if constexpr (kKind == AccessorErrorKind::kArgument) {
+        message.append(
+            "Use arg<\"name\"> with a positional argument declared in the "
+            "command-line specification.\n");
+    } else {
+        message.append(
+            "Use opt<\"--long\"> or opt<\"-s\"> with an option declared in "
+            "the command-line specification.\n");
+    }
+    return message;
+}
+
+// Emits a compile-time diagnostic for an invalid typed accessor.
+template <AccessorErrorKind kKind, auto kName>
+consteval void fail_accessor() {
+    using Diagnostic = AccessorError<kKind, kName>;
     static_assert(
         kAlwaysFalse<Diagnostic>,
-        make_static_assert_message<kSpecText, kLine, kColumn, kType>());
+        make_accessor_static_assert_message<kKind, kName>());
 }
 #else
-// Emits a line/column compile-time diagnostic for one parsed spec error.
-template <auto, size_t kLine, size_t kColumn, ParseError::Type kType>
+// Emits a terse compile-time diagnostic for an invalid typed accessor.
+template <AccessorErrorKind kKind, auto kName>
+consteval void fail_accessor() {
+    using Diagnostic = AccessorError<kKind, kName>;
+    if constexpr (kKind == AccessorErrorKind::kArgument) {
+        static_assert(kAlwaysFalse<Diagnostic>, "unknown argument accessor");
+    } else {
+        static_assert(kAlwaysFalse<Diagnostic>, "unknown option accessor");
+    }
+}
+#endif
+
+#if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
+// Emits a source-context compile-time diagnostic for one spec error.
+template <auto kSpecText, ParseError kError>
 consteval void fail() {
-    using Diagnostic = SpecErrorAt<kLine, kColumn, kType>;
+    using Diagnostic =
+        SpecErrorAt<kError.location.line, kError.location.column, kError.type>;
+    static_assert(
+        kAlwaysFalse<Diagnostic>, make_static_assert_message<
+                                      kSpecText, kError.location.line,
+                                      kError.location.column, kError.type>());
+}
+#else
+// Emits a line/column compile-time diagnostic for one spec error.
+template <auto, ParseError kError>
+consteval void fail() {
+    using Diagnostic =
+        SpecErrorAt<kError.location.line, kError.location.column, kError.type>;
     static_assert(
         kAlwaysFalse<Diagnostic>, "invalid command-line specification");
 }
 #endif
-
-// Emits a compile-time diagnostic for one parsed spec error object.
-template <auto kSpecText, ParseError kError>
-consteval void fail() {
-    fail<
-        kSpecText, kError.location.line, kError.location.column, kError.type>();
-}
 
 #if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
 // Emits a source-context diagnostic for an error in an already parsed spec.
-template <auto kParsed, size_t kLine, size_t kColumn, ParseError::Type kType>
-consteval void fail_parsed_at() {
-    using Diagnostic = SpecErrorAt<kLine, kColumn, kType>;
+template <auto kSource, ParseError kError>
+consteval void fail_parsed() {
+    using Diagnostic =
+        SpecErrorAt<kError.location.line, kError.location.column, kError.type>;
     static_assert(
         kAlwaysFalse<Diagnostic>, make_static_assert_message_from_source<
-                                      kParsed.source, kLine, kColumn, kType>());
+                                      kSource, kError.location.line,
+                                      kError.location.column, kError.type>());
 }
 #else
 // Emits a line/column diagnostic for an error in an already parsed spec.
-template <auto, size_t kLine, size_t kColumn, ParseError::Type kType>
-consteval void fail_parsed_at() {
-    using Diagnostic = SpecErrorAt<kLine, kColumn, kType>;
+template <auto, ParseError kError>
+consteval void fail_parsed() {
+    using Diagnostic =
+        SpecErrorAt<kError.location.line, kError.location.column, kError.type>;
     static_assert(
         kAlwaysFalse<Diagnostic>, "invalid command-line specification");
 }
 #endif
-
-// Emits a compile-time diagnostic for one error after parsing has completed.
-template <auto kParsed, ParseError kError>
-consteval void fail_parsed() {
-    fail_parsed_at<
-        kParsed, kError.location.line, kError.location.column, kError.type>();
-}
 
 }  // namespace cmd
 

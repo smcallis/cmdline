@@ -432,9 +432,6 @@ struct InvalidCmdline {
     void print_warnings(FILE* = stderr) const {}
 };
 
-template <FixedString kSpec, SpecTypeList... Lists>
-using RuntimeSpec = TypedSpec<checked_spec<kSpec>(), Lists...>;
-
 }  // namespace detail
 
 }  // namespace cmd
@@ -452,18 +449,19 @@ struct fmt::formatter<cmd::detail::InvalidCmdlineValue>
 namespace cmd {
 
 template <FixedString kSpec, SpecTypeList... Lists>
-using Cmdline = detail::Cmdline<detail::RuntimeSpec<kSpec, Lists...>>;
+using Cmdline =
+    detail::Cmdline<typename detail::TypedSpecSelector<kSpec, Lists...>::type>;
 
 // Parses argv using a compile-time validated spec and returns errors.
 template <FixedString kSpec, SpecTypeList... Lists>
 auto try_parse_cmdline(
     int argc, const char* const argv[], std::span<const UsageFace> faces = {}) {
-    constexpr auto spec = checked_spec<kSpec>();
+    constexpr auto spec = ValidatedSpec<kSpec>::raw;
     if constexpr (!spec.valid) {
         return Expected<detail::InvalidCmdline, CmdlineError>(
             detail::InvalidCmdline{});
     } else {
-        using Spec = TypedSpec<spec, Lists...>;
+        using Spec = TypedSpec<kSpec, Lists...>;
         using Type = detail::Cmdline<Spec>;
         static_assert(Spec::defaults_valid);
         if (detail::argv_requests_help(argc, argv)) {
@@ -478,11 +476,11 @@ auto try_parse_cmdline(
 template <FixedString kSpec, SpecTypeList... Lists>
 auto parse_cmdline(
     int argc, const char* const argv[], std::span<const UsageFace> faces = {}) {
-    constexpr auto spec = checked_spec<kSpec>();
+    constexpr auto spec = ValidatedSpec<kSpec>::raw;
     if constexpr (!spec.valid) {
         return detail::InvalidCmdline{};
     } else {
-        using Spec = TypedSpec<spec, Lists...>;
+        using Spec = TypedSpec<kSpec, Lists...>;
         using Type = detail::Cmdline<Spec>;
         static_assert(Spec::defaults_valid);
         Expected<Type, CmdlineError> runtime =

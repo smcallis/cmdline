@@ -445,6 +445,21 @@ TEST(CmdlineTest, UsageFormatsExpectedText) {
     EXPECT_EQ(final_rail_column(plain, "\n │    --help/-h"), option_rail);
 }
 
+TEST(CmdlineTest, UsageDisplaysBasenameForUnixProgramPath) {
+    std::string plain = strip_ansi(rendered_usage<kSpec>("./build/sync"));
+
+    EXPECT_NE(plain.find(" │  Usage: sync"), std::string::npos);
+    EXPECT_EQ(plain.find("./build/sync"), std::string::npos);
+}
+
+TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
+    std::string plain =
+        strip_ansi(rendered_usage<kSpec>(R"(C:\tools\sync.exe)"));
+
+    EXPECT_NE(plain.find(" │  Usage: sync.exe"), std::string::npos);
+    EXPECT_EQ(plain.find(R"(C:\tools\sync.exe)"), std::string::npos);
+}
+
 TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
     std::string long_plain = strip_ansi(rendered_usage<R"(
         _Options
@@ -633,7 +648,7 @@ TEST(CmdlineTest, RejectsShortBlocksWithValueOptions) {
 TEST(CmdlineTest, AccessorPrefixesSelectOnlyMatchingNameType) {
     const char* argv[] = {"tool", "-vv"};
 
-    using Spec = TypedSpec<checked_spec<kSpec>()>;
+    using Spec = TypedSpec<kSpec>;
     static_assert(Spec::is_help_name("--help"));
     static_assert(Spec::is_help_name("-h"));
     static_assert(!Spec::is_help_name("help"));
