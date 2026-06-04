@@ -633,7 +633,7 @@ TEST(CmdlineTest, RejectsShortBlocksWithValueOptions) {
 TEST(CmdlineTest, AccessorPrefixesSelectOnlyMatchingNameType) {
     const char* argv[] = {"tool", "-vv"};
 
-    using Spec = TypedSpec<checked_spec<kSpec>()>;
+    using Spec = TypedSpec<kSpec>;
     static_assert(Spec::is_help_name("--help"));
     static_assert(Spec::is_help_name("-h"));
     static_assert(!Spec::is_help_name("help"));

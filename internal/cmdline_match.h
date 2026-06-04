@@ -248,12 +248,6 @@ class Cmdline {
     using ArgDataTuple = typename Spec::ArgDataTuple;
     using OptDataTuple = typename Spec::OptDataTuple;
 
-    template <FixedString kName>
-    using ArgResult = typename Spec::template ArgResult<kName>;
-
-    template <FixedString kName>
-    using OptionResult = typename Spec::template OptResult<kName>;
-
     template <size_t kIndex>
     using ArgData = typename Spec::template ArgData<kIndex>;
 
@@ -325,11 +319,11 @@ class Cmdline {
 
     // Returns a typed positional result for one argument accessor.
     template <FixedString kName>
-    const ArgResult<kName>& arg() const;
+    decltype(auto) arg() const;
 
     // Returns a typed option value, switch state, or count.
     template <FixedString kName>
-    const OptionResult<kName>& opt() const;
+    decltype(auto) opt() const;
 
     // Returns whether an option spelling was present on argv or a response
     // file.
@@ -1328,20 +1322,30 @@ Cmdline<Spec>::parse_opt_data_all(Values&&... values) {
 // Returns a typed positional result for one argument accessor.
 template <typename Spec>
 template <FixedString kName>
-auto Cmdline<Spec>::arg() const -> const ArgResult<kName>& {
-    constexpr size_t index = Spec::template arg_index<kName>();
-    return value_or_empty(std::get<index>(_arg_data));
+decltype(auto) Cmdline<Spec>::arg() const {
+    constexpr size_t index = Spec::find_arg_index(kName.view());
+    if constexpr (index == kNotFound) {
+        fail_accessor<AccessorErrorKind::kArgument, kName>();
+        return (_raw.help_requested);
+    } else {
+        return (value_or_empty(std::get<index>(_arg_data)));
+    }
 }
 
 // Returns a typed option value, switch state, or count.
 template <typename Spec>
 template <FixedString kName>
-auto Cmdline<Spec>::opt() const -> const OptionResult<kName>& {
+decltype(auto) Cmdline<Spec>::opt() const {
     if constexpr (Spec::is_help_name(kName.view())) {
-        return _raw.help_requested;
+        return (_raw.help_requested);
     } else {
-        constexpr size_t index = Spec::template opt_index<kName>();
-        return value_or_empty(std::get<index>(_opt_data));
+        constexpr size_t index = Spec::find_opt_index(kName.view());
+        if constexpr (index == kNotFound) {
+            fail_accessor<AccessorErrorKind::kOption, kName>();
+            return (_raw.help_requested);
+        } else {
+            return (value_or_empty(std::get<index>(_opt_data)));
+        }
     }
 }
 
@@ -1352,8 +1356,13 @@ bool Cmdline<Spec>::set() const {
     if constexpr (Spec::is_help_name(kName.view())) {
         return _raw.help_requested;
     } else {
-        constexpr size_t index = Spec::template opt_index<kName>();
-        return _raw.opts[index].specified;
+        constexpr size_t index = Spec::find_opt_index(kName.view());
+        if constexpr (index == kNotFound) {
+            fail_accessor<AccessorErrorKind::kOption, kName>();
+            return false;
+        } else {
+            return _raw.opts[index].specified;
+        }
     }
 }
 

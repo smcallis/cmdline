@@ -42,6 +42,8 @@ set(
     tests/cmdline_test.cc
     tests/cmdline_test_helpers.h
     tests/compile_fail/int_invalid_default.cc
+    tests/compile_fail/type_only_invalid_spec.cc
+    tests/compile_fail/unknown_option_accessor.cc
     tests/compile_fail/uint_invalid_default.cc)
 
 find_program(CLANG_FORMAT_EXE NAMES clang-format-20)
@@ -112,7 +114,7 @@ if(BUILD_TESTING)
         set(CMDLINE_FMT_INCLUDE_DIRS "")
     endif()
 
-    function(add_cmdline_compile_fail_test name source)
+    function(add_cmdline_compile_fail_test name source regex)
         add_test(
             NAME ${name}
             COMMAND
@@ -122,16 +124,26 @@ if(BUILD_TESTING)
             -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
             -DSOURCE=${source}
             "-DINCLUDE_DIRS=${CMDLINE_FMT_INCLUDE_DIRS}"
-            "-DREGEX=[Ii]nvalid command-line specification"
+            "-DREGEX=${regex}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_compile_fail.cmake)
     endfunction()
 
     if(CMAKE_CXX_STANDARD GREATER_EQUAL 23)
         add_cmdline_compile_fail_test(
             CmdlineCompileFail.IntInvalidDefault
-            tests/compile_fail/int_invalid_default.cc)
+            tests/compile_fail/int_invalid_default.cc
+            "[Ii]nvalid command-line specification")
         add_cmdline_compile_fail_test(
             CmdlineCompileFail.UintInvalidDefault
-            tests/compile_fail/uint_invalid_default.cc)
+            tests/compile_fail/uint_invalid_default.cc
+            "[Ii]nvalid command-line specification")
+        add_cmdline_compile_fail_test(
+            CmdlineCompileFail.TypeOnlyInvalidSpec
+            tests/compile_fail/type_only_invalid_spec.cc
+            "[Ii]nvalid command-line specification")
+        add_cmdline_compile_fail_test(
+            CmdlineCompileFail.UnknownOptionAccessor
+            tests/compile_fail/unknown_option_accessor.cc
+            "unknown option accessor")
     endif()
 endif()
