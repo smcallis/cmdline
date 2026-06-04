@@ -372,7 +372,19 @@ class Cmdline {
     // Returns the originating program name from argv.
     static std::string program_name(int argc, const char* const argv[]) {
         if (argc > 0 && argv != nullptr && argv[0] != nullptr) {
-            return argv[0];
+            std::string_view program = argv[0];
+            const size_t end         = program.find_last_not_of("/\\");
+            if (end == std::string_view::npos) {
+                return "";
+            }
+
+            program            = program.substr(0, end + 1);
+            const size_t begin = program.find_last_of("/\\");
+            if (begin == std::string_view::npos) {
+                return std::string(program);
+            }
+
+            return std::string(program.substr(begin + 1));
         }
         return "";
     }

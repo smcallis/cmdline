@@ -445,6 +445,21 @@ TEST(CmdlineTest, UsageFormatsExpectedText) {
     EXPECT_EQ(final_rail_column(plain, "\n │    --help/-h"), option_rail);
 }
 
+TEST(CmdlineTest, UsageDisplaysBasenameForUnixProgramPath) {
+    std::string plain = strip_ansi(rendered_usage<kSpec>("./build/sync"));
+
+    EXPECT_NE(plain.find(" │  Usage: sync"), std::string::npos);
+    EXPECT_EQ(plain.find("./build/sync"), std::string::npos);
+}
+
+TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
+    std::string plain =
+        strip_ansi(rendered_usage<kSpec>(R"(C:\tools\sync.exe)"));
+
+    EXPECT_NE(plain.find(" │  Usage: sync.exe"), std::string::npos);
+    EXPECT_EQ(plain.find(R"(C:\tools\sync.exe)"), std::string::npos);
+}
+
 TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
     std::string long_plain = strip_ansi(rendered_usage<R"(
         _Options
