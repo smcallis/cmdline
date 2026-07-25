@@ -361,6 +361,17 @@ constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
         return lead;
     }
 
+    // A lead byte only begins a sequence when continuation bytes actually
+    // follow. Taking its length on faith would swallow the printable text after
+    // a stray high byte, and a file name on this platform is an arbitrary byte
+    // string, so a Latin-1 name reaches here as routine input.
+    for (size_t index = 1; index < length; ++index) {
+        if ((static_cast<unsigned char>(text[offset + index]) & 0xC0) != 0x80) {
+            ++offset;
+            return lead;
+        }
+    }
+
     constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
     char32_t code                        = lead & kLeadMask[length];
     for (size_t index = 1; index < length; ++index) {
@@ -374,32 +385,59 @@ constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
 
 // Returns how many terminal columns one code point occupies. Combining marks
 // and zero-width joiners take none, East Asian wide ranges and emoji take two,
-// and everything else takes one. This covers the scripts a command line
-// realistically carries rather than the whole Unicode width table.
+// and everything else takes one.
+//
+// The wide ranges are complete enough to agree with wcwidth on every character
+// a command line realistically carries. The zero-width ranges are not: marks
+// belonging to scripts outside the blocks listed below, Hebrew and Arabic among
+// them, are counted as one column. Closing that gap means carrying a copy of
+// the Unicode character database, which is a larger dependency than a caret
+// nudged one column sideways justifies.
 constexpr size_t code_point_width(char32_t code) {
-    // Combining diacritics, variation selectors, and the zero-width joiner.
+    // Combining marks, variation selectors, and the zero-width joiner. Hangul
+    // medial and final jamo belong here too: they compose onto the preceding
+    // syllable rather than occupying a column of their own.
     if ((code >= 0x0300 && code <= 0x036F) ||
+        (code >= 0x1160 && code <= 0x11FF) ||
         (code >= 0x1AB0 && code <= 0x1AFF) ||
+        (code >= 0x1DC0 && code <= 0x1DFF) ||
         (code >= 0x20D0 && code <= 0x20FF) || code == 0x200B ||
         code == 0x200D || (code >= 0xFE00 && code <= 0xFE0F) ||
         (code >= 0xFE20 && code <= 0xFE2F)) {
         return 0;
     }
 
-    // Hangul, CJK, fullwidth forms, and the common emoji planes.
+    // Hangul, CJK, fullwidth forms, and the wide symbol and emoji blocks. The
+    // emoji ranges are contiguous from U+1F300 rather than skipping U+1F650 to
+    // U+1F8FF, which had dropped Transport and Map Symbols and so measured a
+    // rocket or a car as one column.
     if ((code >= 0x1100 && code <= 0x115F) ||
+        (code >= 0x2329 && code <= 0x232A) ||
+        (code >= 0x231A && code <= 0x231B) ||
+        (code >= 0x23E9 && code <= 0x23EC) ||
+        (code >= 0x25FD && code <= 0x25FE) ||
+        (code >= 0x2614 && code <= 0x2615) ||
+        (code >= 0x2648 && code <= 0x2653) ||
+        (code >= 0x26AA && code <= 0x26AB) ||
+        (code >= 0x2705 && code <= 0x2705) ||
+        (code >= 0x274C && code <= 0x274C) ||
         (code >= 0x2E80 && code <= 0x303E) ||
         (code >= 0x3041 && code <= 0x33FF) ||
         (code >= 0x3400 && code <= 0x4DBF) ||
         (code >= 0x4E00 && code <= 0x9FFF) ||
         (code >= 0xA000 && code <= 0xA4CF) ||
+        (code >= 0xA960 && code <= 0xA97F) ||
         (code >= 0xAC00 && code <= 0xD7A3) ||
         (code >= 0xF900 && code <= 0xFAFF) ||
+        (code >= 0xFE10 && code <= 0xFE19) ||
         (code >= 0xFE30 && code <= 0xFE6F) ||
         (code >= 0xFF00 && code <= 0xFF60) ||
         (code >= 0xFFE0 && code <= 0xFFE6) ||
-        (code >= 0x1F300 && code <= 0x1F64F) ||
-        (code >= 0x1F900 && code <= 0x1F9FF) ||
+        (code >= 0x16FE0 && code <= 0x18CD5) ||
+        (code >= 0x1B000 && code <= 0x1B2FB) ||
+        (code >= 0x1F004 && code <= 0x1F004) ||
+        (code >= 0x1F300 && code <= 0x1F9FF) ||
+        (code >= 0x1FA70 && code <= 0x1FAFF) ||
         (code >= 0x20000 && code <= 0x3FFFD)) {
         return 2;
     }

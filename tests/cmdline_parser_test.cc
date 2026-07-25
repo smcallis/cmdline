@@ -78,6 +78,34 @@ static_assert(!make_static_assert_message<
                    .overflowed);
 #endif
 
+// A stray lead byte must not swallow the printable text after it, since a file
+// name on this platform can be any byte string.
+static_assert(
+    display_width(
+        "\xE0"
+        "AB") == 3);
+static_assert(
+    display_width(
+        "\xC2"
+        "A") == 2);
+static_assert(
+    display_width(
+        "\xF0"
+        "ABC") == 4);
+
+// Wide characters the earlier ranges missed, including the whole transport and
+// map block that starts at U+1F680.
+static_assert(code_point_width(U'\U0001F680') == 2);
+static_assert(code_point_width(U'\U0001F6C5') == 2);
+static_assert(code_point_width(U'⌚') == 2);
+static_assert(code_point_width(U'✅') == 2);
+static_assert(code_point_width(U'ꥠ') == 2);
+static_assert(code_point_width(U'\U0001F004') == 2);
+
+// Hangul medial jamo composes onto the preceding syllable.
+static_assert(code_point_width(U'ᅠ') == 0);
+static_assert(code_point_width(U'́') == 0);
+
 static_assert(display_width("plain") == 5);
 static_assert(display_width("éééé") == 4);
 static_assert(display_width("日本語") == 6);
