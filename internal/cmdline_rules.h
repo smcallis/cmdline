@@ -93,34 +93,6 @@ inline constexpr bool uses_only_help_names(
     return has_any_name && long_ok && short_ok;
 }
 
-// Returns true when a token like '-vh' or '-hv' should trigger the built-in
-// help escape hatch. This is only a boolean pre-scan, not token validation.
-// Tokens containing '=' are rejected from this pre-scan and left for normal
-// parsing so '-h=value' reports "help does not take a value" and '-vh=value'
-// reports an invalid option block.
-inline constexpr bool short_block_has_help(std::string_view token) {
-    if (token.size() <= 2 || token.front() != '-' || token[1] == '-') {
-        return false;
-    }
-
-    if (token.find('=') != std::string_view::npos) {
-        return false;
-    }
-
-    // A negative number is a positional value, so a stray help letter inside
-    // one must not reach the escape hatch.
-    if (is_negative_number(token)) {
-        return false;
-    }
-
-    for (size_t pos = 1; pos < token.size(); ++pos) {
-        if (is_help_short_name(token[pos])) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // Returns true when a character would move the terminal cursor instead of
 // filling one column, which breaks caret alignment if shown literally.
 inline constexpr bool is_control_char(char ch) {

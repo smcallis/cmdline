@@ -663,7 +663,7 @@ class Invocation {
 
     // Returns whether one token is a block of single-letter switches. Blocks
     // are accepted only when every character names a valueless switch.
-    bool is_short_switch_block(std::string_view token) {
+    bool is_short_switch_block(std::string_view token) const {
         if (token.size() <= 2 || token.front() != '-' || token[1] == '-') {
             return false;
         }
@@ -973,6 +973,22 @@ class Invocation {
         return index.has_value() && _opts[*index].takes_value;
     }
 
+    // Returns whether a short-switch block asks for help. Every other letter
+    // has to name a declared valueless switch, so a token that merely happens
+    // to contain an 'h' is left for the parser to reject.
+    bool block_requests_help(std::string_view token) const {
+        if (!is_short_switch_block(token)) {
+            return false;
+        }
+
+        for (size_t pos = 1; pos < token.size(); ++pos) {
+            if (is_help_short_name(token[pos])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Returns whether the expanded tokens ask for help before any '--'. Values
     // are stepped over so that a value such as '-hello' does not read as the
     // help switch.
@@ -983,7 +999,7 @@ class Invocation {
                 return false;
             }
 
-            if (is_help_token(token) || short_block_has_help(token)) {
+            if (is_help_token(token) || block_requests_help(token)) {
                 return true;
             }
 

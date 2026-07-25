@@ -2367,6 +2367,50 @@ TEST(CmdlineTest, HelpEscapeHatchSkipsOptionValues) {
     EXPECT_EQ(short_form->opt<"--message">(), "-h");
 }
 
+TEST(CmdlineTest, HelpEscapeHatchRejectsBlocksWithUndeclaredLetters) {
+    constexpr char kBlockSpec[] = R"(
+        _Options
+          --alpha/-a     Alpha.
+          --message/-m=  Message.
+    )";
+
+    // A block only asks for help when every other letter names a declared
+    // valueless switch. Without that check a typo containing 'h' turns a hard
+    // error into a success a calling script cannot detect.
+    for (const char* token : {"-Zh", "-hz", "-mh"}) {
+        std::string spelling = token;
+        const char* argv[]   = {"tool", spelling.c_str()};
+
+        // Reaching an error at all is the point: the pre-scan used to short
+        // circuit these into a successful help request.
+        auto parsed = try_parse_cmdline<kBlockSpec>(2, argv);
+        ASSERT_FALSE(parsed) << token;
+        EXPECT_EQ(
+            cmdline_error_message(parsed.error()),
+            "unknown option: " + spelling);
+    }
+
+    // A block made only of declared switches plus the help letter still works.
+    const char* valid_argv[] = {"tool", "-ah"};
+    auto valid               = try_parse_cmdline<kBlockSpec>(2, valid_argv);
+    ASSERT_TRUE(valid) << cmdline_error_message(valid.error());
+    EXPECT_TRUE(valid->help_requested());
+}
+
+TEST(CmdlineTest, HelpEscapeHatchAcceptsBlocksWithDigitSwitches) {
+    // The block check consults the option table, so a declared digit switch
+    // composes with the help letter the same way a letter switch does.
+    const char* argv[] = {"tool", "-5h"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --level/-5+  Digit short name.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->help_requested());
+}
+
 TEST(CmdlineTest, HelpEscapeHatchStillWinsAfterAnOptionValue) {
     const char* argv[] = {"tool", "--message", "-hello", "--help"};
 
