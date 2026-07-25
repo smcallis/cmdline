@@ -470,9 +470,17 @@ consteval auto make_static_assert_message_from_source() {
         const size_t begin = line_begin(source, line);
         const size_t end   = line_end(source, line);
 
-        message.append(source.substr(begin, end - begin), '\n');
+        const std::string_view text = source.substr(begin, end - begin);
+        message.append(text, '\n');
         if (line == kLine) {
-            for (size_t column = 1; column < kColumn; ++column) {
+            // kColumn is a byte column but the padding below is terminal
+            // columns, so the text before the caret has to be measured. A
+            // non-ASCII description would otherwise push the caret right by one
+            // per extra byte.
+            const size_t prefix = kColumn > 0 ? kColumn - 1 : 0;
+            const size_t pad    = display_width(
+                text.substr(0, prefix < text.size() ? prefix : text.size()));
+            for (size_t column = 0; column < pad; ++column) {
                 message.append(' ');
             }
             message.append("^-- ", ParseError::error_message(kType), '\n');

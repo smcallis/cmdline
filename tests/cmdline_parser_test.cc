@@ -70,6 +70,25 @@ static_assert(
 // CMDLINE_HAS_STATIC_ASSERT_MESSAGE rather than leaking it to includers.
 #if __cplusplus > 202302L && defined(__cpp_static_assert) && \
     __cpp_static_assert >= 202306L
+// Returns how many spaces precede the caret marker in a generated diagnostic.
+constexpr size_t caret_pad(std::string_view message) {
+    const size_t caret = message.find("^--");
+    if (caret == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    const size_t line = message.rfind('\n', caret);
+    return caret - (line == std::string_view::npos ? 0 : line + 1);
+}
+
+// The caret pad is terminal columns, so a non-ASCII description must not push
+// it right by one per extra byte. Two accented characters sit before the tag.
+static_assert(
+    caret_pad(
+        make_static_assert_message<
+            FixedString("\n--o=<v>  descripción [bad: x]\n"), 1, 23,
+            ParseError::kUnknownOptionTag>()
+            .view()) == 21);
 // The worst case pairs the longest message with a spec line wide enough to push
 // the caret far to the right. An undersized buffer truncates it mid-word.
 static_assert(!make_static_assert_message<
