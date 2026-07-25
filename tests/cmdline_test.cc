@@ -1387,6 +1387,44 @@ TEST(CmdlineTest, RuntimeErrorCaretFollowsTruncatedProgramName) {
     EXPECT_EQ(context.column, context.line.find("--bogus"));
 }
 
+TEST(CmdlineTest, NullProgramNameDoesNotShiftArguments) {
+    // execve allows a null argv[0], so a caller can reach this. Dropping the
+    // slot used to shift every later token down and silently discard the first
+    // real argument, which is how a security-relevant switch disappears.
+    constexpr char kShiftSpec[] = R"(
+        _Arguments
+          <files>*  Files.
+
+        _Options
+          --unsafe       A switch.
+          --verbose/-v+  Verbosity.
+          --out=         Output.
+    )";
+
+    const char* switch_argv[] = {nullptr, "--unsafe", "a"};
+    auto with_switch          = try_parse_cmdline<kShiftSpec>(3, switch_argv);
+    ASSERT_TRUE(with_switch) << cmdline_error_message(with_switch.error());
+    EXPECT_TRUE(with_switch->opt<"--unsafe">());
+    EXPECT_EQ(with_switch->arg<"files">(), (std::vector<std::string>{"a"}));
+
+    const char* count_argv[] = {nullptr, "-v", "-v", "a"};
+    auto counted             = try_parse_cmdline<kShiftSpec>(4, count_argv);
+    ASSERT_TRUE(counted) << cmdline_error_message(counted.error());
+    EXPECT_EQ(counted->opt<"-v">(), 2);
+
+    const char* value_argv[] = {nullptr, "--out", "x", "a"};
+    auto valued              = try_parse_cmdline<kShiftSpec>(4, value_argv);
+    ASSERT_TRUE(valued) << cmdline_error_message(valued.error());
+    EXPECT_EQ(valued->opt<"--out">(), "x");
+    EXPECT_EQ(valued->arg<"files">(), (std::vector<std::string>{"a"}));
+
+    // The help escape hatch has to survive it too.
+    const char* help_argv[] = {nullptr, "--help"};
+    auto helped             = try_parse_cmdline<kShiftSpec>(2, help_argv);
+    ASSERT_TRUE(helped) << cmdline_error_message(helped.error());
+    EXPECT_TRUE(helped->help_requested());
+}
+
 TEST(CmdlineTest, RuntimeErrorContextToleratesNullArgv) {
     auto parsed = try_parse_cmdline<R"(
         _Arguments

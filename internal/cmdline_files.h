@@ -293,12 +293,16 @@ inline std::vector<ResponseToken> expand_response_files(
 
     state.output.reserve(static_cast<size_t>(argc));
     for (int index = 0; index < argc; ++index) {
-        if (argv[index] == nullptr) {
+        // Slot zero always yields a token, even when it is null, because the
+        // matcher identifies user arguments by starting past it. Dropping it
+        // would shift every later token down and silently discard the first
+        // real argument, and execve permits a null argv[0].
+        if (argv[index] == nullptr && index != 0) {
             continue;
         }
 
         ResponseToken token{
-            .value    = argv[index],
+            .value    = argv[index] == nullptr ? "" : argv[index],
             .location = ValueLocation::argv(static_cast<size_t>(index)),
         };
 
