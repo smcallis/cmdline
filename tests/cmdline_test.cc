@@ -1481,6 +1481,37 @@ TEST(CmdlineTest, ToggleableSwitchesUseLastInstance) {
     EXPECT_FALSE(parsed->opt<"--feature">());
 }
 
+TEST(CmdlineTest, SwitchesNamedNoSomethingAreNotNegations) {
+    const char* argv[] = {"tool", "--no-color"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --no-color  Disable color output.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->opt<"--no-color">());
+    EXPECT_TRUE(parsed->set<"--no-color">());
+}
+
+TEST(CmdlineTest, ToggleableSwitchNamedNoSomethingNegatesItsOwnSpelling) {
+    const char* enabled_argv[]  = {"tool", "--no-color"};
+    const char* disabled_argv[] = {"tool", "--no-no-color"};
+
+    constexpr char kToggle[] = R"(
+        _Options
+          --no-color>  Disable color output.
+    )";
+
+    auto enabled = try_parse_cmdline<kToggle>(2, enabled_argv);
+    ASSERT_TRUE(enabled) << cmdline_error_message(enabled.error());
+    EXPECT_TRUE(enabled->opt<"--no-color">());
+
+    auto disabled = try_parse_cmdline<kToggle>(2, disabled_argv);
+    ASSERT_TRUE(disabled) << cmdline_error_message(disabled.error());
+    EXPECT_FALSE(disabled->opt<"--no-color">());
+}
+
 TEST(CmdlineTest, SetReportsWhetherOptionAppearedOnArgv) {
     const char* disabled_argv[] = {"tool", "--no-feature"};
 

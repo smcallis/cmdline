@@ -82,6 +82,14 @@ struct Option {
         return short_name.empty() ? "" : "-" + short_name;
     }
 
+    // Returns the implicit negating spelling, or empty when the switch has
+    // none. A declared name that merely begins with "no-" is not a negation, so
+    // callers must compare against this rather than test the token for a
+    // "--no-" prefix.
+    std::string negative_form() const {
+        return has_negative_form() ? "--no-" + long_name : "";
+    }
+
     // Returns the combined user-facing option spelling.
     std::string full_name() const {
         if (!long_name.empty() && !short_name.empty()) {

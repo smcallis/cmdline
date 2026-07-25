@@ -420,7 +420,7 @@ class Cmdline {
         }
 
         if (option.has_negative_form()) {
-            index_token("--no-" + option.long_name, canonical);
+            index_token(option.negative_form(), canonical);
         }
     }
 
@@ -760,7 +760,8 @@ class Cmdline {
                 _argv.location_at(option_token.size())));
         }
 
-        bool enabled = !option_token.starts_with("--no-");
+        const std::string negative = option.negative_form();
+        bool enabled = negative.empty() || option_token != negative;
         Expected<void, CmdlineError> result =
             set_switch(option, raw, enabled, _argv.location());
         if (!result) {
