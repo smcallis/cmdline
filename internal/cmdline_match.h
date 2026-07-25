@@ -1271,19 +1271,31 @@ Cmdline<Spec>::parse_opt_data() {
             return Unexpected(values.error());
         }
 
+        // Reports an option that must hold a value but received none from
+        // argv, the environment, or a default.
+        const auto missing_value = [&option]() -> CmdlineError {
+            return CmdlineError{
+                .code = ErrorCode::kIncomplete,
+                .info = subject_info(
+                    CmdlineErrorType::kMissingOptionValue, option.full_name()),
+            };
+        };
+
         if constexpr (spec.keeps_all()) {
+            // Repeat-all options collect into a vector, so an empty one is the
+            // only way a required option can go unsatisfied.
+            if constexpr (spec.required) {
+                if (values->empty()) {
+                    return Unexpected(missing_value());
+                }
+            }
+
             return std::move(*values);
         } else if (values->empty()) {
             if constexpr (spec.is_optional_value()) {
                 return std::optional<Value>{};
             } else {
-                return Unexpected(
-                    CmdlineError{
-                        .code = ErrorCode::kIncomplete,
-                        .info = subject_info(
-                            CmdlineErrorType::kMissingOptionValue,
-                            option.full_name()),
-                    });
+                return Unexpected(missing_value());
             }
         } else {
             size_t selected = values->size() - 1;

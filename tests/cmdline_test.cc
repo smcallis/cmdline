@@ -1599,6 +1599,52 @@ TEST(CmdlineTest, RequiredValueOptionsReportMissingOptionValue) {
         cmdline_error_message(parsed.error()), "missing option value: --token");
 }
 
+TEST(CmdlineTest, RequiredRepeatAllOptionsMustBeProvided) {
+    constexpr char kTagSpec[] = R"(
+        _Options
+          --tag=<tag>+  Attach tags. [required]
+    )";
+
+    const char* missing_argv[] = {"tool"};
+
+    auto missing = try_parse_cmdline<kTagSpec>(1, missing_argv);
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code, ErrorCode::kIncomplete);
+    EXPECT_EQ(
+        cmdline_error_message(missing.error()), "missing option value: --tag");
+
+    const char* provided_argv[] = {"tool", "--tag", "one", "--tag", "two"};
+
+    auto provided = try_parse_cmdline<kTagSpec>(5, provided_argv);
+    ASSERT_TRUE(provided) << cmdline_error_message(provided.error());
+    EXPECT_EQ(
+        provided->opt<"--tag">(), (std::vector<std::string>{"one", "two"}));
+}
+
+TEST(CmdlineTest, RepeatAllOptionsStayOptionalWithoutRequired) {
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=<tag>+  Attach tags.
+    )">(1, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->opt<"--tag">().empty());
+}
+
+TEST(CmdlineTest, RequiredRepeatAllOptionsAcceptADefault) {
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=<tag>+  Attach tags. [required] [default: nightly]
+    )">(1, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--tag">(), (std::vector<std::string>{"nightly"}));
+}
+
 TEST(CmdlineTest, RejectsRepeatedNonRepeatableOptions) {
     const char* switch_argv[] = {"tool", "--dry-run", "--dry-run"};
 
