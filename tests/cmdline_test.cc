@@ -1674,6 +1674,57 @@ TEST(CmdlineTest, NegativeNumbersAreOptionValuesInEveryForm) {
     EXPECT_EQ(mixed->arg<"rest">(), (std::vector<int64_t>{-7, -9}));
 }
 
+TEST(CmdlineTest, DeclaredDigitShortOptionsStayReachable) {
+    constexpr char kDigitSpec[] = R"(
+        _Arguments
+          <files>*  Files.
+
+        _Options
+          --quiet/-q+  Quiet.
+          --level/-5+  Digit short name.
+    )";
+
+    const char* short_argv[] = {"tool", "-5"};
+    auto by_short            = try_parse_cmdline<kDigitSpec>(2, short_argv);
+    ASSERT_TRUE(by_short) << cmdline_error_message(by_short.error());
+    EXPECT_EQ(by_short->opt<"-5">(), 1);
+    EXPECT_TRUE(by_short->arg<"files">().empty());
+
+    const char* long_argv[] = {"tool", "--level"};
+    auto by_long            = try_parse_cmdline<kDigitSpec>(2, long_argv);
+    ASSERT_TRUE(by_long) << cmdline_error_message(by_long.error());
+    EXPECT_EQ(by_long->opt<"-5">(), 1);
+
+    // A digit short name has to work inside a block from either side.
+    const char* digit_first[] = {"tool", "-5q"};
+    auto leading              = try_parse_cmdline<kDigitSpec>(2, digit_first);
+    ASSERT_TRUE(leading) << cmdline_error_message(leading.error());
+    EXPECT_EQ(leading->opt<"-5">(), 1);
+    EXPECT_EQ(leading->opt<"-q">(), 1);
+
+    const char* digit_last[] = {"tool", "-q5"};
+    auto trailing            = try_parse_cmdline<kDigitSpec>(2, digit_last);
+    ASSERT_TRUE(trailing) << cmdline_error_message(trailing.error());
+    EXPECT_EQ(trailing->opt<"-5">(), 1);
+    EXPECT_EQ(trailing->opt<"-q">(), 1);
+}
+
+TEST(CmdlineTest, UndeclaredNegativeNumbersRemainPositional) {
+    const char* argv[] = {"tool", "-7", "-8"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <values:int>*  Values.
+
+        _Options
+          --level/-5+  Digit short name.
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"-5">(), 0);
+    EXPECT_EQ(parsed->arg<"values">(), (std::vector<int64_t>{-7, -8}));
+}
+
 TEST(CmdlineTest, NegativeNumbersDoNotTriggerHelpEscapeHatch) {
     const char* argv[] = {"tool", "-5h"};
 

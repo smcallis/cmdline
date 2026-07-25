@@ -66,10 +66,10 @@ inline constexpr bool is_help_token(std::string_view token) {
     return token == kHelpLongToken || token == kHelpShortToken;
 }
 
-// Returns true when a dash-prefixed token is a negative number rather than an
-// option spelling. Short option names are always alphabetic or '_', so a digit
-// after the leading dash can never name a declared option, which makes this
-// carve-out unambiguous.
+// Returns true when a dash-prefixed token reads as a negative number. Short
+// option names may themselves be digits, so this only reports the shape of the
+// token. Callers that can reach the option table must consult it before
+// treating such a token as positional, or a declared "-5" becomes unreachable.
 inline constexpr bool is_negative_number(std::string_view token) {
     if (token.size() < 2 || token.front() != '-') {
         return false;
