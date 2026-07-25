@@ -1314,6 +1314,108 @@ TEST(CmdlineTest, DashPrefixedArgumentsAreUnknownOptions) {
         std::string::npos);
 }
 
+TEST(CmdlineTest, NegativeNumbersArePositionalArguments) {
+    const char* argv[] = {"tool", "-5"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <offset:int>  Signed offset.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->arg<"offset">(), -5);
+}
+
+TEST(CmdlineTest, NegativeFractionsArePositionalArguments) {
+    const char* argv[] = {"tool", "-0.25", "-.5"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <first:double>   First value.
+          <second:double>  Second value.
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_DOUBLE_EQ(parsed->arg<"first">(), -0.25);
+    EXPECT_DOUBLE_EQ(parsed->arg<"second">(), -0.5);
+}
+
+TEST(CmdlineTest, NegativeNumbersDoNotShadowShortOptions) {
+    const char* argv[] = {"tool", "-v", "-5"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <offset:int>  Signed offset.
+
+        _Options
+          --verbose/-v+  Increase verbosity.
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"-v">(), 1);
+    EXPECT_EQ(parsed->arg<"offset">(), -5);
+}
+
+TEST(CmdlineTest, NegativeNumbersAreOptionValuesInEveryForm) {
+    constexpr char kValueSpec[] = R"(
+        _Arguments
+          <rest:int>*  Trailing values.
+
+        _Options
+          --offset/-o=<int>  Signed offset.
+          --tag=<int>+       Repeatable signed tags.
+    )";
+
+    const char* separate_argv[] = {"tool", "--offset", "-5"};
+    auto separate = try_parse_cmdline<kValueSpec>(3, separate_argv);
+    ASSERT_TRUE(separate) << cmdline_error_message(separate.error());
+    EXPECT_EQ(separate->opt<"--offset">(), -5);
+
+    const char* inline_argv[] = {"tool", "-o=-5"};
+    auto inline_value         = try_parse_cmdline<kValueSpec>(2, inline_argv);
+    ASSERT_TRUE(inline_value) << cmdline_error_message(inline_value.error());
+    EXPECT_EQ(inline_value->opt<"--offset">(), -5);
+
+    const char* repeat_argv[] = {"tool", "--tag", "-1", "--tag", "-2"};
+    auto repeated             = try_parse_cmdline<kValueSpec>(5, repeat_argv);
+    ASSERT_TRUE(repeated) << cmdline_error_message(repeated.error());
+    EXPECT_EQ(repeated->opt<"--tag">(), (std::vector<int64_t>{-1, -2}));
+
+    // The first negative feeds the option, the rest fall through to
+    // positionals.
+    const char* mixed_argv[] = {"tool", "--offset", "-5", "-7", "-9"};
+    auto mixed               = try_parse_cmdline<kValueSpec>(5, mixed_argv);
+    ASSERT_TRUE(mixed) << cmdline_error_message(mixed.error());
+    EXPECT_EQ(mixed->opt<"--offset">(), -5);
+    EXPECT_EQ(mixed->arg<"rest">(), (std::vector<int64_t>{-7, -9}));
+}
+
+TEST(CmdlineTest, NegativeNumbersDoNotTriggerHelpEscapeHatch) {
+    const char* argv[] = {"tool", "-5h"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <label>  Any label.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_FALSE(parsed->opt<"--help">());
+    EXPECT_EQ(parsed->arg<"label">(), "-5h");
+}
+
+TEST(CmdlineTest, DashLetterTokensRemainOptions) {
+    const char* argv[] = {"tool", "-5", "-x"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <offset:int>  Signed offset.
+    )">(3, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(parsed.error().code, ErrorCode::kUnknown);
+    EXPECT_EQ(cmdline_error_message(parsed.error()), "unknown option: -x");
+}
+
 TEST(CmdlineTest, BareDashIsPositionalArgument) {
     const char* argv[] = {"copy", "-", "-"};
 

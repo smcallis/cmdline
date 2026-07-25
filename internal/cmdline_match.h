@@ -621,10 +621,12 @@ class Cmdline {
     }
 
     // Matches an option or short-switch block at the current token. A bare "-"
-    // is positional, and "--" is handled by stop_token() before this rule.
+    // and negative numbers are positional, and "--" is handled by stop_token()
+    // before this rule.
     Expected<Step, CmdlineError> option_token() {
         std::string_view token = _argv.peek();
-        if (_positional_only || token == "-" || !token.starts_with("-")) {
+        if (_positional_only || token == "-" || !token.starts_with("-") ||
+            is_negative_number(token)) {
             return Step::no_match();
         }
 

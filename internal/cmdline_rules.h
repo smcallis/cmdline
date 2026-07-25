@@ -66,6 +66,19 @@ inline constexpr bool is_help_token(std::string_view token) {
     return token == kHelpLongToken || token == kHelpShortToken;
 }
 
+// Returns true when a dash-prefixed token is a negative number rather than an
+// option spelling. Short option names are always alphabetic or '_', so a digit
+// after the leading dash can never name a declared option, which makes this
+// carve-out unambiguous.
+inline constexpr bool is_negative_number(std::string_view token) {
+    if (token.size() < 2 || token.front() != '-') {
+        return false;
+    }
+
+    size_t offset = token[1] == '.' ? 2 : 1;
+    return offset < token.size() && is_digit(token[offset]);
+}
+
 // Returns true when one character is the built-in short help name.
 inline constexpr bool is_help_short_name(char name) {
     return kHelpShortName.size() == 1 && name == kHelpShortName.front();
@@ -91,6 +104,12 @@ inline constexpr bool short_block_has_help(std::string_view token) {
     }
 
     if (token.find('=') != std::string_view::npos) {
+        return false;
+    }
+
+    // A negative number is a positional value, so a stray help letter inside
+    // one must not reach the escape hatch.
+    if (is_negative_number(token)) {
         return false;
     }
 

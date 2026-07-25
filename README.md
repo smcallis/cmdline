@@ -158,7 +158,9 @@ Positional arguments are written with angle brackets and are consumed in order.
 `?`, `+`, and `*` positional arguments must be last. `?` accepts zero or one
 value, `+` accepts one or more values, and `*` accepts zero or more values. A
 bare `-` is accepted as a positional value, which lets file-like arguments use
-`-` for stdin or stdout.
+`-` for stdin or stdout. A token like `-5` or `-.5` is also positional, since
+short option names are never digits, so signed numbers do not need `--` before
+them.
 
 Arguments are accessed by bare name:
 

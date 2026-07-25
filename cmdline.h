@@ -242,6 +242,8 @@ namespace cmd {
 //   with `-` or is exactly `--`. Otherwise, `--` stops option parsing and all
 //   remaining tokens become positional arguments. A bare `-` is a positional
 //   argument, so input and output files can use it to mean stdin or stdout.
+//   Negative numbers such as `-5` and `-.5` are positional for the same
+//   reason, because a short option name is never a digit.
 //   Unknown options are errors. Short switches may be grouped as `-abc`, but a
 //   short switch block may not contain a value-taking option. Short value
 //   options accept `-o=value`, but not `-ovalue`.
