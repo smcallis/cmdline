@@ -127,26 +127,6 @@ inline std::string short_option_token(char name) {
     return {'-', name};
 }
 
-// Returns whether argv contains a built-in help spelling before '--'.
-inline bool argv_requests_help(int argc, const char* const argv[]) {
-    std::vector<ResponseToken> tokens = expand_response_files(argc, argv);
-    for (size_t index = 1; index < tokens.size(); ++index) {
-        std::string_view token(tokens[index].value);
-        if (token == "--") {
-            return false;
-        }
-
-        if (is_help_token(token)) {
-            return true;
-        }
-
-        if (short_block_has_help(token)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // Walks expanded argv tokens while preserving source locations for
 // diagnostics. Response files have already been tokenized, so this cursor only
 // needs peek, drop, and location helpers.
@@ -273,8 +253,17 @@ class Cmdline {
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
         Cmdline cmdline(program_name(argc, argv), faces);
+        cmdline._tokens = expand_response_files(argc, argv);
 
-        Expected<void, CmdlineError> result = cmdline.process(argc, argv);
+        // Help outranks any parse error, so it is looked for before matching
+        // starts. The scan consults the option table so that a token standing
+        // in value position is never mistaken for the help switch.
+        if (cmdline.tokens_request_help()) {
+            cmdline._raw.help_requested = true;
+            return cmdline;
+        }
+
+        Expected<void, CmdlineError> result = cmdline.process(argc);
         if (!result) {
             return Unexpected(result.error());
         }
@@ -951,11 +940,44 @@ class Cmdline {
         return {};
     }
 
+    // Returns whether one option token draws its value from the token after
+    // it. Tokens carrying an inline value, and tokens that name no declared
+    // option, consume nothing.
+    bool takes_next_token(std::string_view token) const {
+        if (token.size() < 2 || token.front() != '-' ||
+            token.find('=') != std::string_view::npos) {
+            return false;
+        }
+
+        std::optional<size_t> index = find_option_index(token);
+        return index.has_value() && _opts[*index].takes_value;
+    }
+
+    // Returns whether the expanded tokens ask for help before any '--'. Values
+    // are stepped over so that a value such as '-hello' does not read as the
+    // help switch.
+    bool tokens_request_help() const {
+        for (size_t index = 1; index < _tokens.size(); ++index) {
+            std::string_view token(_tokens[index].value);
+            if (token == "--") {
+                return false;
+            }
+
+            if (is_help_token(token) || short_block_has_help(token)) {
+                return true;
+            }
+
+            if (takes_next_token(token)) {
+                ++index;
+            }
+        }
+        return false;
+    }
+
     // Consumes argv tokens and records matched argument and option values. The
     // rule order is "--" terminator, option token, then positional token.
-    Expected<void, CmdlineError> process(int argc, const char* const argv[]) {
-        _tokens = expand_response_files(argc, argv);
-        _argv   = Argv(_tokens);
+    Expected<void, CmdlineError> process(int argc) {
+        _argv = Argv(_tokens);
         while (!_argv.done()) {
             Expected<bool, CmdlineError> stopped = accept(stop_token());
             if (!stopped) {

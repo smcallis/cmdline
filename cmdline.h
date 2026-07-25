@@ -464,10 +464,6 @@ auto try_parse_cmdline(
         using Spec = TypedSpec<kSpec, Lists...>;
         using Type = detail::Cmdline<Spec>;
         static_assert(Spec::defaults_valid);
-        if (detail::argv_requests_help(argc, argv)) {
-            return Expected<Type, CmdlineError>(Type::help(argc, argv, faces));
-        }
-
         return Type::parse(argc, argv, faces);
     }
 }
@@ -483,10 +479,7 @@ auto parse_cmdline(
         using Spec = TypedSpec<kSpec, Lists...>;
         using Type = detail::Cmdline<Spec>;
         static_assert(Spec::defaults_valid);
-        Expected<Type, CmdlineError> runtime =
-            detail::argv_requests_help(argc, argv)
-                ? Expected<Type, CmdlineError>(Type::help(argc, argv, faces))
-                : Type::parse(argc, argv, faces);
+        Expected<Type, CmdlineError> runtime = Type::parse(argc, argv, faces);
 
         if (runtime && runtime->help_requested()) {
             runtime->usage(stdout);

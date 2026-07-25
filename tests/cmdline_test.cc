@@ -1711,6 +1711,46 @@ TEST(CmdlineTest, DoubleDashStopsHelpEscapeHatch) {
     EXPECT_EQ(parsed->arg<"input">(), "--help");
 }
 
+TEST(CmdlineTest, HelpEscapeHatchSkipsOptionValues) {
+    constexpr char kValueSpec[] = R"(
+        _Options
+          --message/-m=  Message to send.
+    )";
+
+    const char* short_block_argv[] = {"tool", "--message", "-hello"};
+
+    auto short_block = try_parse_cmdline<kValueSpec>(3, short_block_argv);
+    ASSERT_TRUE(short_block) << cmdline_error_message(short_block.error());
+    EXPECT_FALSE(short_block->opt<"--help">());
+    EXPECT_EQ(short_block->opt<"--message">(), "-hello");
+
+    const char* long_argv[] = {"tool", "--message", "--help"};
+
+    auto long_value = try_parse_cmdline<kValueSpec>(3, long_argv);
+    ASSERT_TRUE(long_value) << cmdline_error_message(long_value.error());
+    EXPECT_FALSE(long_value->opt<"--help">());
+    EXPECT_EQ(long_value->opt<"--message">(), "--help");
+
+    const char* short_form_argv[] = {"tool", "-m", "-h"};
+
+    auto short_form = try_parse_cmdline<kValueSpec>(3, short_form_argv);
+    ASSERT_TRUE(short_form) << cmdline_error_message(short_form.error());
+    EXPECT_FALSE(short_form->opt<"--help">());
+    EXPECT_EQ(short_form->opt<"--message">(), "-h");
+}
+
+TEST(CmdlineTest, HelpEscapeHatchStillWinsAfterAnOptionValue) {
+    const char* argv[] = {"tool", "--message", "-hello", "--help"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --message=  Message to send.
+    )">(4, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->opt<"--help">());
+}
+
 TEST(CmdlineTest, HelpSwitchRejectsInlineValues) {
     const char* long_argv[] = {"sync", "--help=true"};
 
