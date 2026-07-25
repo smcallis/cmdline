@@ -139,6 +139,13 @@ inline CmdlineContext make_cmdline_context(
             });
     }
 
+    // A null argv still reaches here because parsing tolerates one and reports
+    // the resulting error, so reconstruction has to yield an empty line rather
+    // than read through the pointer.
+    if (argv == nullptr) {
+        argc = 0;
+    }
+
     CmdlineContext context;
     for (int index = 0; index < argc; ++index) {
         if (index != 0) {
@@ -250,7 +257,10 @@ inline void append_diagnostic_prefix(
 inline void append_cmdline_context(
     std::string& output, const CmdlineContext& context, const FaceMap& faces,
     std::string_view context_face, std::string_view caret_face, bool color) {
+    // With nothing to point at, the caller's message still needs the gutter so
+    // it lines up with the label above it.
     if (context.line.empty()) {
+        append_diagnostic_prefix(output, faces, color);
         return;
     }
 

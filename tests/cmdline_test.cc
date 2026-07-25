@@ -1201,6 +1201,25 @@ TEST(CmdlineTest, RuntimeErrorCaretFollowsTruncatedProgramName) {
     EXPECT_EQ(context.column, context.line.find("--bogus"));
 }
 
+TEST(CmdlineTest, RuntimeErrorContextToleratesNullArgv) {
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <input>  Input path.
+    )">(3, nullptr);
+
+    ASSERT_FALSE(parsed);
+    CmdlineContext context = make_cmdline_context(parsed.error(), 3, nullptr);
+    EXPECT_TRUE(context.line.empty());
+    EXPECT_EQ(context.column, 0);
+
+    std::string error = format_cmdline_error(
+        parsed.error(), 3, nullptr, default_syntax_faces(), false);
+    EXPECT_EQ(
+        error,
+        "\n │  error: command-line parsing failed\n"
+        " │  missing positional argument: input\n");
+}
+
 TEST(CmdlineTest, RejectsExtraPositionalArguments) {
     const char* argv[] = {"tool", "input", "extra"};
 
