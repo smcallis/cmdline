@@ -469,6 +469,12 @@ constexpr ParseResult<ArgSpec> parse_arg_line(
         return Unexpected(cursor.error(ParseError::kDuplicateRepeatMarker));
     }
 
+    // Text glued to the marker would otherwise become description, hiding a
+    // typo that changes whether the argument is variadic or optional.
+    if (cursor.peek() != '\0' && !is_horizontal_space(cursor.peek())) {
+        return Unexpected(cursor.error(ParseError::kTextAfterDeclaration));
+    }
+
     return ArgSpec{
         *name, type, cursor.range(trim(cursor.rest())), variadic, required,
     };
@@ -973,6 +979,17 @@ constexpr ParseResult<OptSpec> parse_opt_line(
         return {};
     };
 
+    // Rejects text glued to the end of the declaration. Without this a typo
+    // such as a missing '=' is absorbed into the description, which silently
+    // changes what the option means.
+    const auto expect_description_space = [&]() -> ParseStatus {
+        char next = cursor.peek();
+        if (next != '\0' && !is_horizontal_space(next)) {
+            return Unexpected(cursor.error(ParseError::kTextAfterDeclaration));
+        }
+        return {};
+    };
+
     // Parses the description and any trailing option tags.
     const auto parse_description = [&]() -> ParseStatus {
         return parse_tags(spec, option, cursor.rest());
@@ -981,6 +998,7 @@ constexpr ParseResult<OptSpec> parse_opt_line(
     ParseStatus parsed = parse_names()
                              .and_then(parse_value)
                              .and_then(parse_repeat)
+                             .and_then(expect_description_space)
                              .and_then(parse_description);
     if (!parsed) {
         return Unexpected(parsed.error());

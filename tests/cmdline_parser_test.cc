@@ -139,6 +139,81 @@ TEST(CmdlineParserTest, ItemLinesUseOwnedIndentAndContinuationsShift) {
     EXPECT_EQ(spec->lines[5].indent, 8);
 }
 
+TEST(CmdlineParserTest, RejectsTextGluedToAnOptionDeclaration) {
+    constexpr auto missing_equals = parse_and_check_spec<R"(
+        _Options
+          --config<path>  Config file.
+    )">();
+    EXPECT_FALSE(missing_equals.has_value());
+    EXPECT_EQ(
+        missing_equals.error().error_message(),
+        "description must be separated by a space");
+
+    constexpr auto bad_marker = parse_and_check_spec<R"(
+        _Options
+          --tag=<name>*  Attach tags.
+    )">();
+    EXPECT_FALSE(bad_marker.has_value());
+
+    constexpr auto after_choices = parse_and_check_spec<R"(
+        _Options
+          --format=[json|yaml]junk  Output format.
+    )">();
+    EXPECT_FALSE(after_choices.has_value());
+
+    constexpr auto after_repeat = parse_and_check_spec<R"(
+        _Options
+          --cache=<path>>*  Cache path.
+    )">();
+    EXPECT_FALSE(after_repeat.has_value());
+}
+
+TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {
+    constexpr auto bad = parse_and_check_spec<R"(
+        _Arguments
+          <paths>...  Extra paths.
+    )">();
+
+    EXPECT_FALSE(bad.has_value());
+    EXPECT_EQ(
+        bad.error().error_message(),
+        "description must be separated by a space");
+}
+
+TEST(CmdlineParserTest, KeepsAcceptingWellFormedDeclarations) {
+    constexpr auto good = parse_and_check_spec<R"(
+        _Arguments
+          <source:path>  Source path.
+          <paths>*       Extra paths.
+
+        _Options
+          --config/-c=<path>       Config file.
+          --format=[json|yaml]     Output format.
+          --tag=<name>+            Repeatable tags.
+          --cache=<path>>          Last cache wins.
+          --first=<name><          First profile wins.
+          --verbose/-v+            Increase verbosity.
+          --feature>               Toggleable feature.
+          --dry-run                Validate only.
+    )">();
+
+    EXPECT_TRUE(good.has_value());
+}
+
+TEST(CmdlineParserTest, AllowsDeclarationsWithNoDescription) {
+    constexpr auto option = parse_and_check_spec<R"(
+        _Options
+          --dry-run
+    )">();
+    EXPECT_TRUE(option.has_value());
+
+    constexpr auto argument = parse_and_check_spec<R"(
+        _Arguments
+          <paths>+
+    )">();
+    EXPECT_TRUE(argument.has_value());
+}
+
 TEST(CmdlineCheckTest, ReportsCompileTimeValidationErrors) {
     constexpr auto bad = parse_and_check_spec<R"(
         _Arguments
