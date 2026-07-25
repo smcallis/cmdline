@@ -68,6 +68,39 @@ inline std::string escape_control_char(char ch) {
     return std::string("\\x") + kDigits[byte >> 4] + kDigits[byte & 0x0F];
 }
 
+// Returns text with control characters replaced by printable escapes, along
+// with the offset that `offset` maps to in the result.
+//
+// Every string a diagnostic prints can carry attacker bytes, whether it came
+// from argv, a response file, or the environment. Escaping keeps an embedded
+// escape sequence from reaching the terminal and keeps the caret column honest,
+// since a raw control character occupies no width of its own.
+inline QuotedArgvToken escape_control_text(
+    std::string_view text, size_t offset) {
+    QuotedArgvToken result;
+    for (size_t index = 0; index < text.size(); ++index) {
+        if (index == offset) {
+            result.offset = result.text.size();
+        }
+
+        if (is_control_char(text[index])) {
+            result.text += escape_control_char(text[index]);
+        } else {
+            result.text.push_back(text[index]);
+        }
+    }
+
+    if (offset >= text.size()) {
+        result.offset = result.text.size();
+    }
+    return result;
+}
+
+// Returns text with control characters replaced by printable escapes.
+inline std::string escaped(std::string_view text) {
+    return escape_control_text(text, text.size()).text;
+}
+
 // Takes one argv token plus an offset in the original token and returns the
 // printable token text plus the corresponding offset in that printed text.
 // Tokens with spaces, tabs, quotes, or empty text are shell-quoted, and
@@ -163,12 +196,17 @@ inline CmdlineContext make_cmdline_context(
     const CmdlineError& error, int argc, const char* const argv[]) {
     const ValueLocation& location = error.location;
     if (!location.source_line.empty()) {
+        // Response file and environment text reaches here unquoted, so it is
+        // escaped the same way an argv token would be and the caret offset is
+        // remapped through the escaping.
+        const QuotedArgvToken line =
+            escape_control_text(location.source_line, location.source_column);
         return trim_cmdline_context(
             CmdlineContext{
-                .source_name = location.source_name,
+                .source_name = escaped(location.source_name),
                 .source_row  = location.source_row,
-                .line        = location.source_line,
-                .column      = location.source_column,
+                .line        = line.text,
+                .column      = line.offset,
             });
     }
 
@@ -278,7 +316,19 @@ namespace cmd {
 
 // Formats only the message portion of a structured runtime parse error.
 inline std::string cmdline_error_message(const CmdlineError& error) {
-    const CmdlineErrorInfo& info = error.info;
+    // Values, option spellings, and custom-type reasons all reach this message
+    // straight from argv, a response file, or the environment. Escaping the
+    // whole record once here rather than at each interpolation below means a
+    // field added later cannot quietly put raw control bytes on a terminal.
+    CmdlineErrorInfo info = error.info;
+    info.subject          = internal::escaped(info.subject);
+    info.value            = internal::escaped(info.value);
+    info.type_name        = internal::escaped(info.type_name);
+    info.reason           = internal::escaped(info.reason);
+    for (std::string& choice : info.choices) {
+        choice = internal::escaped(choice);
+    }
+
     switch (info.type) {
         case CmdlineErrorType::kBadChoice:
             return fmt::format(

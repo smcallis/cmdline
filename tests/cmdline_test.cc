@@ -1466,6 +1466,67 @@ TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
     EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 12);
 }
 
+// Returns whether rendered output carries a byte that would move the cursor
+// rather than fill a column.
+bool has_control_bytes(std::string_view text) {
+    for (char ch : text) {
+        if (ch != '\n' && is_control_char(ch)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TEST(CmdlineTest, DiagnosticsEscapeControlBytesFromEveryOrigin) {
+    constexpr char kEscape = '\x1b';
+    const std::string attack =
+        std::string(1, kEscape) + "]0;pwned\a" + kEscape + "[31m";
+
+    // argv: the token is quoted, but the message repeats the same bytes.
+    const std::string argv_token = "--z" + attack;
+    const char* argv[]           = {"tool", argv_token.c_str()};
+
+    auto from_argv = try_parse_cmdline<R"(
+        _Options
+          --known  A switch.
+    )">(2, argv);
+    ASSERT_FALSE(from_argv);
+    EXPECT_FALSE(has_control_bytes(cmdline_error_message(from_argv.error())));
+    EXPECT_FALSE(has_control_bytes(format_cmdline_error(
+        from_argv.error(), 2, argv, default_syntax_faces(), false)));
+
+    // Response file: the whole source line is echoed as context.
+    ResponseFile file("--unknown" + attack + "\n");
+    std::string response    = file.argv_token();
+    const char* file_argv[] = {"tool", response.c_str()};
+
+    auto from_file = try_parse_cmdline<R"(
+        _Options
+          --known  A switch.
+    )">(2, file_argv);
+    ASSERT_FALSE(from_file);
+    EXPECT_FALSE(has_control_bytes(format_cmdline_error(
+        from_file.error(), 2, file_argv, default_syntax_faces(), false)));
+
+    // Environment: this one renders on an otherwise successful run.
+    SavedEnv saved("CMDLINE_ESCAPE_PORT");
+    setenv("CMDLINE_ESCAPE_PORT", ("9" + attack).c_str(), 1);
+
+    const char* env_argv[] = {"tool"};
+    auto from_env          = try_parse_cmdline<
+                 R"(
+        _Options
+          --port=<port>  Port. [env: CMDLINE_ESCAPE_PORT]
+    )",
+                 TypeList<PortType>>(1, env_argv);
+
+    ASSERT_TRUE(from_env) << cmdline_error_message(from_env.error());
+    for (const CmdlineError& warning : from_env->warnings()) {
+        EXPECT_FALSE(has_control_bytes(
+            format_cmdline_warning(warning, default_syntax_faces(), false)));
+    }
+}
+
 TEST(CmdlineTest, ControlCharactersInTokensAreEscaped) {
     const char* tab_argv[] = {"prog", "a\tb", "bad"};
     CmdlineError error{
