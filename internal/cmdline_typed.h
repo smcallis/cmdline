@@ -185,9 +185,18 @@ struct TypedSpecImpl {
     }
 
     // Finds the option matching a --long or -s accessor name.
+    //
+    // An accessor that is nothing but dashes leaves an empty name behind, which
+    // would compare equal to every option that lacks that spelling and silently
+    // bind to an unrelated one. Such a name matches nothing instead, so the
+    // accessor fails to compile the way any other misspelling does.
     static constexpr size_t find_opt_index(std::string_view name) {
         if (name.starts_with("--")) {
             name.remove_prefix(2);
+            if (name.empty()) {
+                return kNotFound;
+            }
+
             for (size_t i = 0; i < nopt; ++i) {
                 if (same_text(raw, opt_spec(i).long_name, name)) {
                     return i;
@@ -195,6 +204,10 @@ struct TypedSpecImpl {
             }
         } else if (name.starts_with("-")) {
             name.remove_prefix(1);
+            if (name.empty()) {
+                return kNotFound;
+            }
+
             for (size_t i = 0; i < nopt; ++i) {
                 if (same_text(raw, opt_spec(i).short_name, name)) {
                     return i;

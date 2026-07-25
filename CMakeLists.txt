@@ -68,6 +68,7 @@ set(
     tests/cmdline_parser_test.cc
     tests/cmdline_test.cc
     tests/cmdline_test_helpers.h
+    tests/compile_fail/dash_only_option_accessor.cc
     tests/compile_fail/int_invalid_default.cc
     tests/compile_fail/invalid_spec_numeric_accessor.cc
     tests/compile_fail/type_only_invalid_spec.cc
@@ -208,6 +209,10 @@ if(BUILD_TESTING)
         add_cmdline_compile_fail_test(
             CmdlineCompileFail.UnknownOptionAccessor
             tests/compile_fail/unknown_option_accessor.cc
+            "unknown option accessor")
+        add_cmdline_compile_fail_test(
+            CmdlineCompileFail.DashOnlyOptionAccessor
+            tests/compile_fail/dash_only_option_accessor.cc
             "unknown option accessor")
         add_cmdline_compile_fail_test(
             CmdlineCompileFail.InvalidSpecNumericAccessor
