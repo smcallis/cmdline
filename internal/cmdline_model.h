@@ -49,9 +49,11 @@ struct PosArg {
         return name;
     }
 
-    // Returns the display width of the positional usage token.
+    // Returns the display width of the positional usage token. Widths feed
+    // column alignment, so labels are measured in terminal columns rather than
+    // bytes and a non-ASCII label still lines up.
     size_t usage_width() const {
-        return usage_label().size() + 2 + (marker() != '\0');
+        return display_width(usage_label()) + 2 + (marker() != '\0');
     }
 };
 
@@ -115,7 +117,7 @@ struct Option {
         if (!choices.empty()) {
             size_t width = 2;
             for (size_t index = 0; index < choices.size(); ++index) {
-                width += choices[index].size();
+                width += display_width(choices[index]);
                 if (index != 0) {
                     ++width;
                 }
@@ -126,15 +128,15 @@ struct Option {
         if (value_label_name.empty()) {
             return 0;
         }
-        return value_label_name.size() + 2;
+        return display_width(value_label_name) + 2;
     }
 
     // Returns the display width of the option usage token.
     size_t usage_width() const {
-        size_t width =
-            long_name.empty() ? short_form().size() : long_usage_width();
+        size_t width = long_name.empty() ? display_width(short_form())
+                                         : long_usage_width();
         if (!long_name.empty() && !short_name.empty()) {
-            width += 1 + short_form().size();
+            width += 1 + display_width(short_form());
         }
 
         if (takes_value) {
@@ -152,7 +154,8 @@ struct Option {
 
     // Returns the display width of the long option usage form.
     size_t long_usage_width() const {
-        return has_negative_form() ? long_name.size() + 7 : long_form().size();
+        return has_negative_form() ? display_width(long_name) + 7
+                                   : display_width(long_form());
     }
 };
 

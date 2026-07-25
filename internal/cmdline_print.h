@@ -402,7 +402,8 @@ inline size_t option_attribute_column(
         if (line.type == LineType::kOption && !line.option.hidden &&
             !line.option.default_value.empty()) {
             column = std::max(
-                column, rail_col + 3 + line.option.description.size() + 2);
+                column,
+                rail_col + 3 + display_width(line.option.description) + 2);
         }
     }
     return column;
@@ -579,7 +580,7 @@ struct UsageWriter {
         }
 
         output += style("cmdline-description-rail", "│") + " ";
-        column = columns.opt + 2 + option.description.size();
+        column = columns.opt + 2 + display_width(option.description);
         output += option.description;
 
         if (!option.default_value.empty()) {

@@ -200,6 +200,28 @@ auto runtime_cmdline(std::span<const UsageFace> faces = {}) {
     return Cmdline<kSpecText, Lists...>::help(1, argv, faces);
 }
 
+// Returns the terminal column where `marker` starts on the line holding
+// `token`, measured in display width so multi-byte text is counted correctly.
+size_t marker_column(
+    std::string_view output, std::string_view token, std::string_view marker) {
+    size_t token_at = output.find(token);
+    EXPECT_NE(token_at, std::string_view::npos) << token;
+    if (token_at == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    size_t line_begin = output.rfind('\n', token_at);
+    line_begin = line_begin == std::string_view::npos ? 0 : line_begin + 1;
+
+    size_t marker_at = output.find(marker, token_at);
+    EXPECT_NE(marker_at, std::string_view::npos) << marker;
+    if (marker_at == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    return display_width(output.substr(line_begin, marker_at - line_begin));
+}
+
 size_t final_rail_column(std::string_view output, std::string_view token) {
     size_t line_begin = output.find(token);
     EXPECT_NE(line_begin, std::string_view::npos) << token;
@@ -443,6 +465,18 @@ TEST(CmdlineTest, UsageFormatsExpectedText) {
         option_rail);
     EXPECT_EQ(final_rail_column(plain, "\n │    --tag/-t="), option_rail);
     EXPECT_EQ(final_rail_column(plain, "\n │    --help/-h"), option_rail);
+}
+
+TEST(CmdlineTest, UsageAlignsAttributesAcrossMultiByteDescriptions) {
+    std::string plain = strip_ansi(rendered_usage<R"(
+        _Options
+          --aa=  Naïve café rate. [default: 1]
+          --bb=  Plain ascii text. [default: 2]
+    )">("tool"));
+
+    EXPECT_EQ(
+        marker_column(plain, "--aa=", "[default: 1]"),
+        marker_column(plain, "--bb=", "[default: 2]"));
 }
 
 TEST(CmdlineTest, UsageDisplaysBasenameForUnixProgramPath) {
