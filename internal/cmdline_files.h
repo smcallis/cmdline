@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <optional>
@@ -11,6 +12,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "cmdline_error.h"
 
@@ -85,23 +90,54 @@ inline bool is_response_space(char ch) {
            ch == '\f';
 }
 
-// Reads an entire response file, or returns empty when the file is unreadable.
-inline std::optional<std::string> read_response_file(std::string_view path) {
-    std::string filename(path);
-    FILE* file = std::fopen(filename.c_str(), "rb");
-    if (file == nullptr) {
+// Reads a response file, or returns empty when it is unreadable, is not a
+// regular file, or runs past `budget` bytes.
+//
+// The path is attacker-controlled in any program that accepts untrusted
+// arguments, so the descriptor is opened without blocking and its type is
+// checked before a single byte is read. A FIFO would otherwise wait forever for
+// a writer, and a character device such as /dev/zero would never reach an end.
+inline std::optional<std::string> read_response_file(
+    std::string_view path, size_t budget) {
+    const std::string filename(path);
+    const int descriptor =
+        ::open(filename.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (descriptor < 0) {
         return {};
     }
 
-    std::string text;
-    std::array<char, 4096> buffer{};
-    while (size_t count = std::fread(buffer.data(), 1, buffer.size(), file)) {
-        text.append(buffer.data(), count);
+    struct stat info = {};
+    if (::fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode)) {
+        ::close(descriptor);
+        return {};
     }
 
-    bool ok = std::ferror(file) == 0;
-    std::fclose(file);
-    if (!ok) {
+    // One byte past the budget is read so that a file which does not fit can be
+    // told apart from one that exactly fills it. An over-budget file is
+    // reported as unreadable, which leaves the token in place for the parser to
+    // complain about rather than dropping part of a value on the floor.
+    std::string text;
+    std::array<char, 4096> buffer{};
+    bool ok = true;
+    while (text.size() <= budget) {
+        const size_t want   = std::min(buffer.size(), budget + 1 - text.size());
+        const ssize_t count = ::read(descriptor, buffer.data(), want);
+        if (count < 0) {
+            ok = errno == EINTR;
+            if (!ok) {
+                break;
+            }
+            continue;
+        }
+
+        if (count == 0) {
+            break;
+        }
+        text.append(buffer.data(), static_cast<size_t>(count));
+    }
+
+    ::close(descriptor);
+    if (!ok || text.size() > budget) {
         return {};
     }
     return text;
@@ -159,10 +195,13 @@ inline std::optional<ResponseToken> parse_response_token(
 
 inline constexpr int kMaxResponseDepth = 32;
 
-// Bounds the expanded token count. Depth alone does not bound the work, because
-// a file including two others that each include two more doubles at every
-// level, so a shallow chain can still exhaust memory before parsing starts.
+// Bounds expansion along the three axes it can grow on. Each one is needed:
+// depth alone does not stop a file that includes two others that each include
+// two more, the token count does not stop a tree whose leaves are empty files
+// and so emit nothing, and neither one stops a single unbounded read.
 inline constexpr size_t kMaxResponseTokens = 1u << 16;
+inline constexpr size_t kMaxResponseFiles  = 1u << 12;
+inline constexpr size_t kMaxResponseBytes  = 1u << 24;
 
 // Carries expansion state so recursion can see what is already open. Files on
 // the current include chain are tracked by the path as written, which catches
@@ -171,14 +210,24 @@ inline constexpr size_t kMaxResponseTokens = 1u << 16;
 struct ResponseExpansion {
     std::vector<ResponseToken> output;
     std::vector<std::string> open;
+    size_t files = 0;
+    size_t bytes = 0;
 
     // Returns whether a path is already being expanded further up the chain.
     bool is_open(std::string_view path) const {
         return std::ranges::find(open, path) != open.end();
     }
 
-    // Returns whether another response file may still be expanded.
-    bool has_room() const { return output.size() < kMaxResponseTokens; }
+    // Returns whether expansion may continue. Counting files as well as tokens
+    // is what bounds the work rather than only the result, since an expansion
+    // that produces nothing still costs a read.
+    bool has_room() const {
+        return output.size() < kMaxResponseTokens &&
+               files < kMaxResponseFiles && bytes < kMaxResponseBytes;
+    }
+
+    // Returns how many more bytes may be read.
+    size_t byte_budget() const { return kMaxResponseBytes - bytes; }
 };
 
 // Expands one token, recursing into response files when the token starts '@'.
@@ -217,7 +266,12 @@ inline void append_expanded_response_token(
         std::string_view path(token.value);
         path.remove_prefix(1);
         if (!state.is_open(path)) {
-            if (std::optional<std::string> text = read_response_file(path)) {
+            // The read is charged to the budget whether or not it yields any
+            // tokens, so a tree of empty files cannot expand for free.
+            ++state.files;
+            if (std::optional<std::string> text =
+                    read_response_file(path, state.byte_budget())) {
+                state.bytes += text->size();
                 state.open.emplace_back(path);
                 append_response_file_tokens(state, path, *text, depth);
                 state.open.pop_back();

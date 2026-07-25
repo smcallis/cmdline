@@ -471,6 +471,49 @@ TEST(CmdlineTest, ResponseFileFanOutIsBounded) {
     EXPECT_LE(parsed->arg<"values">().size(), kMaxResponseTokens);
 }
 
+TEST(CmdlineTest, ResponseFilesWithEmptyLeavesAreBounded) {
+    // Every level includes the next twice and the leaf is empty, so no output
+    // token is ever produced and a budget counting only tokens never fires.
+    constexpr int kLevels = 24;
+    std::vector<std::unique_ptr<ResponseFile>> files;
+    for (int index = 0; index < kLevels; ++index) {
+        files.push_back(std::make_unique<ResponseFile>(""));
+    }
+
+    for (int index = 0; index + 1 < kLevels; ++index) {
+        const std::string next = files[index + 1]->argv_token();
+        files[index]->rewrite(next + " " + next);
+    }
+
+    std::string response = files[0]->argv_token();
+    const char* argv[]   = {"tool", response.c_str()};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <values>*  Values.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->arg<"values">().empty());
+}
+
+TEST(CmdlineTest, NonRegularResponseFilesRemainLiteralTokens) {
+    // A character device never reaches an end and a FIFO blocks until someone
+    // writes, so neither may be read at all.
+    for (const char* path : {"@/dev/zero", "@/dev/null"}) {
+        std::string response = path;
+        const char* argv[]   = {"tool", response.c_str()};
+
+        auto parsed = try_parse_cmdline<R"(
+            _Arguments
+              <value>  A value.
+        )">(2, argv);
+
+        ASSERT_TRUE(parsed) << path;
+        EXPECT_EQ(parsed->arg<"value">(), response) << path;
+    }
+}
+
 TEST(CmdlineTest, UnreadableResponseFilesRemainLiteralTokens) {
     std::string response = "@" + next_response_file_path();
     const char* argv[]   = {"tool", response.c_str()};
