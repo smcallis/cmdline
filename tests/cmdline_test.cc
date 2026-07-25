@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -279,15 +280,12 @@ class ResponseFile {
     // Writes response-file text to a unique temporary path.
     explicit ResponseFile(std::string_view text)
         : _path(next_response_file_path()) {
-        FILE* file = std::fopen(_path.c_str(), "wb");
-        EXPECT_NE(file, nullptr);
-        if (file == nullptr) {
-            return;
-        }
-
-        EXPECT_EQ(std::fwrite(text.data(), 1, text.size(), file), text.size());
-        std::fclose(file);
+        write(text);
     }
+
+    // Replaces the contents after construction, which is how a test builds a
+    // file that refers to its own path.
+    void rewrite(std::string_view text) const { write(text); }
 
     ResponseFile(const ResponseFile&)            = delete;
     ResponseFile& operator=(const ResponseFile&) = delete;
@@ -304,6 +302,18 @@ class ResponseFile {
     std::string argv_token() const { return "@" + path(); }
 
  private:
+    // Writes the given text over any existing contents.
+    void write(std::string_view text) const {
+        FILE* file = std::fopen(_path.c_str(), "wb");
+        EXPECT_NE(file, nullptr);
+        if (file == nullptr) {
+            return;
+        }
+
+        EXPECT_EQ(std::fwrite(text.data(), 1, text.size(), file), text.size());
+        std::fclose(file);
+    }
+
     std::string _path;
 };
 
@@ -394,6 +404,67 @@ TEST(CmdlineTest, ResponseFilesExpandNestedResponseFiles) {
     EXPECT_EQ(parsed->opt<"--tag">(), (std::vector<std::string>{"nested"}));
     EXPECT_EQ(parsed->arg<"source">(), "src");
     EXPECT_EQ(parsed->arg<"destination">(), "dst");
+}
+
+TEST(CmdlineTest, SelfReferencingResponseFilesStopExpanding) {
+    ResponseFile file("placeholder");
+    file.rewrite(file.argv_token() + " " + file.argv_token());
+
+    std::string response = file.argv_token();
+    const char* argv[]   = {"tool", response.c_str()};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <values>+
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(
+        parsed->arg<"values">(),
+        (std::vector<std::string>{response, response}));
+}
+
+TEST(CmdlineTest, MutuallyRecursiveResponseFilesStopExpanding) {
+    ResponseFile first("placeholder");
+    ResponseFile second(first.argv_token());
+    first.rewrite(second.argv_token());
+
+    std::string response = first.argv_token();
+    const char* argv[]   = {"tool", response.c_str()};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <values>+
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->arg<"values">(), (std::vector<std::string>{response}));
+}
+
+TEST(CmdlineTest, ResponseFileFanOutIsBounded) {
+    // Every file includes the next one twice, so without a total budget the
+    // token count doubles at each level even though no file repeats.
+    constexpr int kLevels = 18;
+    std::vector<std::unique_ptr<ResponseFile>> files;
+    for (int index = 0; index < kLevels; ++index) {
+        files.push_back(std::make_unique<ResponseFile>("value"));
+    }
+
+    for (int index = 0; index + 1 < kLevels; ++index) {
+        const std::string next = files[index + 1]->argv_token();
+        files[index]->rewrite(next + " " + next);
+    }
+
+    std::string response = files[0]->argv_token();
+    const char* argv[]   = {"tool", response.c_str()};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <values>+
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_LE(parsed->arg<"values">().size(), detail::kMaxResponseTokens);
 }
 
 TEST(CmdlineTest, UnreadableResponseFilesRemainLiteralTokens) {

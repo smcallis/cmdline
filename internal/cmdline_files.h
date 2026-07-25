@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdio>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -157,48 +159,85 @@ inline std::optional<ResponseToken> parse_response_token(
 
 inline constexpr int kMaxResponseDepth = 32;
 
+// Bounds the expanded token count. Depth alone does not bound the work, because
+// a file including two others that each include two more doubles at every
+// level, so a shallow chain can still exhaust memory before parsing starts.
+inline constexpr size_t kMaxResponseTokens = 1u << 16;
+
+// Carries expansion state so recursion can see what is already open. Files on
+// the current include chain are tracked by the path as written, which catches
+// the self-reference and mutual-recursion cases that would otherwise never
+// terminate.
+struct ResponseExpansion {
+    std::vector<ResponseToken> output;
+    std::vector<std::string> open;
+
+    // Returns whether a path is already being expanded further up the chain.
+    bool is_open(std::string_view path) const {
+        return std::ranges::find(open, path) != open.end();
+    }
+
+    // Returns whether another response file may still be expanded.
+    bool has_room() const { return output.size() < kMaxResponseTokens; }
+};
+
 // Expands one token, recursing into response files when the token starts '@'.
 inline void append_expanded_response_token(
-    std::vector<ResponseToken>& output, ResponseToken token, int depth);
+    ResponseExpansion& state, ResponseToken token, int depth);
 
 // Tokenizes and expands a response file's contents.
 inline void append_response_file_tokens(
-    std::vector<ResponseToken>& output, std::string_view name,
-    std::string_view text, int depth) {
+    ResponseExpansion& state, std::string_view name, std::string_view text,
+    int depth) {
     ResponseCursor cursor{
         .source = text,
         .name   = name,
     };
 
-    while (std::optional<ResponseToken> token = parse_response_token(cursor)) {
-        append_expanded_response_token(output, std::move(*token), depth + 1);
+    // Room is rechecked per token rather than per file so the budget caps the
+    // total instead of being overshot by whatever the last file contained.
+    while (state.has_room()) {
+        std::optional<ResponseToken> token = parse_response_token(cursor);
+        if (!token) {
+            break;
+        }
+
+        append_expanded_response_token(state, std::move(*token), depth + 1);
     }
 }
 
 // Expands one token, recursing into response files when the token starts '@'.
+// A token that cannot be expanded, whether the file is missing, already open,
+// or past a limit, is kept verbatim so the parser reports it instead of the
+// expansion failing silently.
 inline void append_expanded_response_token(
-    std::vector<ResponseToken>& output, ResponseToken token, int depth) {
-    if (depth <= kMaxResponseDepth && token.value.starts_with('@')) {
+    ResponseExpansion& state, ResponseToken token, int depth) {
+    if (depth <= kMaxResponseDepth && state.has_room() &&
+        token.value.starts_with('@')) {
         std::string_view path(token.value);
         path.remove_prefix(1);
-        if (std::optional<std::string> text = read_response_file(path)) {
-            append_response_file_tokens(output, path, *text, depth);
-            return;
+        if (!state.is_open(path)) {
+            if (std::optional<std::string> text = read_response_file(path)) {
+                state.open.emplace_back(path);
+                append_response_file_tokens(state, path, *text, depth);
+                state.open.pop_back();
+                return;
+            }
         }
     }
 
-    output.push_back(std::move(token));
+    state.output.push_back(std::move(token));
 }
 
 // Expands an argv array into owned tokens, preserving argv[0] as the program.
 inline std::vector<ResponseToken> expand_response_files(
     int argc, const char* const argv[]) {
-    std::vector<ResponseToken> output;
+    ResponseExpansion state;
     if (argc <= 0 || argv == nullptr) {
-        return output;
+        return std::move(state.output);
     }
 
-    output.reserve(static_cast<size_t>(argc));
+    state.output.reserve(static_cast<size_t>(argc));
     for (int index = 0; index < argc; ++index) {
         if (argv[index] == nullptr) {
             continue;
@@ -210,12 +249,12 @@ inline std::vector<ResponseToken> expand_response_files(
         };
 
         if (index == 0) {
-            output.push_back(std::move(token));
+            state.output.push_back(std::move(token));
         } else {
-            append_expanded_response_token(output, std::move(token), 0);
+            append_expanded_response_token(state, std::move(token), 0);
         }
     }
-    return output;
+    return std::move(state.output);
 }
 
 }  // namespace cmd::detail
