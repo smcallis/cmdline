@@ -42,6 +42,7 @@ set(
     tests/cmdline_test.cc
     tests/cmdline_test_helpers.h
     tests/compile_fail/int_invalid_default.cc
+    tests/compile_fail/invalid_spec_numeric_accessor.cc
     tests/compile_fail/type_only_invalid_spec.cc
     tests/compile_fail/unknown_option_accessor.cc
     tests/compile_fail/uint_invalid_default.cc)
@@ -114,7 +115,14 @@ if(BUILD_TESTING)
         set(CMDLINE_FMT_INCLUDE_DIRS "")
     endif()
 
+    # The optional fourth argument names a pattern the diagnostic must not
+    # contain, used to pin that one root cause did not cascade.
     function(add_cmdline_compile_fail_test name source regex)
+        set(forbid "")
+        if(ARGC GREATER 3)
+            set(forbid "${ARGV3}")
+        endif()
+
         add_test(
             NAME ${name}
             COMMAND
@@ -125,6 +133,7 @@ if(BUILD_TESTING)
             -DSOURCE=${source}
             "-DINCLUDE_DIRS=${CMDLINE_FMT_INCLUDE_DIRS}"
             "-DREGEX=${regex}"
+            "-DFORBID=${forbid}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_compile_fail.cmake)
     endfunction()
 
@@ -145,5 +154,10 @@ if(BUILD_TESTING)
             CmdlineCompileFail.UnknownOptionAccessor
             tests/compile_fail/unknown_option_accessor.cc
             "unknown option accessor")
+        add_cmdline_compile_fail_test(
+            CmdlineCompileFail.InvalidSpecNumericAccessor
+            tests/compile_fail/invalid_spec_numeric_accessor.cc
+            "[Ii]nvalid command-line specification"
+            "ambiguous")
     endif()
 endif()

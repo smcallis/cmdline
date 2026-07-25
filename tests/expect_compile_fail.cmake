@@ -24,3 +24,11 @@ if(NOT diagnostic MATCHES "${REGEX}")
         FATAL_ERROR
         "expected ${SOURCE} diagnostic to match '${REGEX}'\n${diagnostic}")
 endif()
+
+# FORBID names a pattern the diagnostic must not contain, which is how a test
+# pins that one root cause did not cascade into unrelated errors.
+if(FORBID AND diagnostic MATCHES "${FORBID}")
+    message(
+        FATAL_ERROR
+        "expected ${SOURCE} diagnostic to avoid '${FORBID}'\n${diagnostic}")
+endif()

@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -394,8 +395,15 @@ struct InvalidCmdlineValue {
         return value;
     }
 
-    operator bool() const { return false; }
-    operator int() const { return 0; }
+    // Converts to whatever numeric type the accessor was assigned to. One
+    // constrained operator is used because separate bool and int operators
+    // make every other arithmetic target ambiguous, which is exactly the
+    // cascaded error this type exists to suppress.
+    template <typename Value>
+        requires std::is_arithmetic_v<Value>
+    operator Value() const {
+        return Value{};
+    }
 
     const std::string& operator*() const {
         static const std::string value;
