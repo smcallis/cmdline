@@ -19,7 +19,7 @@
 // read from that file, nested response files are expanded recursively, and an
 // unreadable file leaves the original token unchanged.
 
-namespace cmd::detail {
+namespace cmd::internal {
 
 // Stores one argv token after response-file expansion.
 struct ResponseToken {
@@ -257,4 +257,4 @@ inline std::vector<ResponseToken> expand_response_files(
     return std::move(state.output);
 }
 
-}  // namespace cmd::detail
+}  // namespace cmd::internal

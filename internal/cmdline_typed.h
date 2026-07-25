@@ -24,8 +24,7 @@
 // which is the type returned to the user containing the parsed and converted
 // command line values.
 
-namespace cmd {
-namespace detail {
+namespace cmd::internal {
 
 // Sentinel returned by compile-time metadata lookups when no item matches.
 inline constexpr size_t kNotFound = static_cast<size_t>(-1);
@@ -91,8 +90,6 @@ consteval TextRange invalid_typed_default() {
     scan(std::make_index_sequence<kValues.count>{});
     return invalid;
 }
-
-}  // namespace detail
 
 // Builds an empty parsed spec for the unreachable branch after fail.
 template <
@@ -184,7 +181,7 @@ struct TypedSpecImpl {
             }
         }
 
-        return detail::kNotFound;
+        return kNotFound;
     }
 
     // Finds the option matching a --long or -s accessor name.
@@ -205,14 +202,14 @@ struct TypedSpecImpl {
             }
         }
 
-        return detail::kNotFound;
+        return kNotFound;
     }
 
     // Returns the positional argument index for an accessor name.
     template <FixedString kName>
     static constexpr size_t arg_index() {
         constexpr size_t index = find_arg_index(kName.view());
-        static_assert(index != detail::kNotFound, "unknown argument");
+        static_assert(index != kNotFound, "unknown argument");
         return index;
     }
 
@@ -220,7 +217,7 @@ struct TypedSpecImpl {
     template <FixedString kName>
     static constexpr size_t opt_index() {
         constexpr size_t index = find_opt_index(kName.view());
-        static_assert(index != detail::kNotFound, "unknown option");
+        static_assert(index != kNotFound, "unknown option");
         return index;
     }
 
@@ -244,12 +241,12 @@ struct TypedSpecImpl {
     // Selects the resolved type for a positional argument.
     template <size_t kIndex>
     using ArgType =
-        cmd::TypeByName<arg_type_name<kIndex>, DefaultSpecTypes, Lists...>;
+        TypeByName<arg_type_name<kIndex>, DefaultSpecTypes, Lists...>;
 
     // Selects the resolved type for an option.
     template <size_t kIndex>
     using OptType =
-        cmd::TypeByName<opt_type_name<kIndex>, DefaultSpecTypes, Lists...>;
+        TypeByName<opt_type_name<kIndex>, DefaultSpecTypes, Lists...>;
 
     // Selects the C++ value type for a positional argument.
     template <size_t kIndex>
@@ -272,7 +269,7 @@ struct TypedSpecImpl {
                 maybe_split<opt.default_value.size + 1>(
                     raw.source, opt.default_value, split_defaults);
 
-            constexpr TextRange invalid = detail::invalid_typed_default<
+            constexpr TextRange invalid = invalid_typed_default<
                 Type, TypedSpecImpl, default_values, opt.default_quoted>();
 
             if constexpr (invalid) {
@@ -368,8 +365,6 @@ struct TypedSpecImpl {
         decltype(opt_data_tuple(std::make_index_sequence<nopt>{}));
 };
 
-namespace detail {
-
 struct InvalidTypedSpec {};
 
 template <FixedString kSpecText, SpecTypeList... Lists>
@@ -379,9 +374,7 @@ struct TypedSpecSelector {
         InvalidTypedSpec>;
 };
 
-}  // namespace detail
-
 template <FixedString kSpecText, SpecTypeList... Lists>
-using TypedSpec = typename detail::TypedSpecSelector<kSpecText, Lists...>::type;
+using TypedSpec = typename TypedSpecSelector<kSpecText, Lists...>::type;
 
-}  // namespace cmd
+}  // namespace cmd::internal

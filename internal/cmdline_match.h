@@ -39,7 +39,7 @@
 // ignored repeat values remain unparsed, and gives runtime errors enough
 // context to point at argv, environment variables, or defaults.
 
-namespace cmd::detail {
+namespace cmd::internal {
 
 // Splits text on a delimiter without trimming or unescaping the parts.
 inline std::vector<std::string> split_text(
@@ -223,7 +223,7 @@ struct RawCmdline {
 // Stores one parsed invocation. Runtime metadata comes from Spec, raw state is
 // filled by process(), and typed data slots are filled by materialize().
 template <typename Spec>
-class Cmdline {
+class Invocation {
  public:
     using ArgDataTuple = typename Spec::ArgDataTuple;
     using OptDataTuple = typename Spec::OptDataTuple;
@@ -239,20 +239,20 @@ class Cmdline {
 
     // Builds a command line whose only parsed state is help requested. This is
     // used by the public help escape hatch before normal argv validation.
-    static Cmdline help(
+    static Invocation help(
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
-        Cmdline cmdline(program_name(argc, argv), faces);
+        Invocation cmdline(program_name(argc, argv), faces);
         cmdline._raw.help_requested = true;
         return cmdline;
     }
 
     // Parses `argv` using a type-resolved spec checked at compile time. The
     // result owns both the printable spec model and the typed accessor values.
-    static Expected<Cmdline, CmdlineError> parse(
+    static Expected<Invocation, CmdlineError> parse(
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
-        Cmdline cmdline(program_name(argc, argv), faces);
+        Invocation cmdline(program_name(argc, argv), faces);
         cmdline._tokens = expand_response_files(argc, argv);
 
         // Help outranks any parse error, so it is looked for before matching
@@ -328,7 +328,7 @@ class Cmdline {
     // Builds runtime metadata and stores the originating program name. This
     // copies the compile-time spec into owned strings, then indexes option
     // spellings for runtime matching.
-    Cmdline(std::string program, std::span<const UsageFace> faces)
+    Invocation(std::string program, std::span<const UsageFace> faces)
         : _program(std::move(program)), _faces(default_faces(faces)) {
         add_lines(std::make_index_sequence<Spec::nline>{});
         index_options();
@@ -1184,7 +1184,7 @@ parse_option_value_view(const Option& option, OptionValueView raw) {
 template <typename Spec>
 template <SpecType Type>
 Expected<std::vector<typename Type::type>, CmdlineError>
-Cmdline<Spec>::parse_option_values(
+Invocation<Spec>::parse_option_values(
     const Option& option, const RawOpt& option_values) {
     if (option_values.is_set) {
         return parse_option_value_view<Type>(
@@ -1215,8 +1215,8 @@ Cmdline<Spec>::parse_option_values(
 // Parses one positional argument's typed data value.
 template <typename Spec>
 template <size_t kIndex>
-Expected<typename Cmdline<Spec>::template ArgData<kIndex>, CmdlineError>
-Cmdline<Spec>::parse_arg_data() const {
+Expected<typename Invocation<Spec>::template ArgData<kIndex>, CmdlineError>
+Invocation<Spec>::parse_arg_data() const {
     using Type = typename Spec::template ArgType<kIndex>;
 
     const PosArg& arg = _args[kIndex];
@@ -1254,8 +1254,8 @@ Cmdline<Spec>::parse_arg_data() const {
 // Parses one option or switch's typed data value.
 template <typename Spec>
 template <size_t kIndex>
-Expected<typename Cmdline<Spec>::template OptData<kIndex>, CmdlineError>
-Cmdline<Spec>::parse_opt_data() {
+Expected<typename Invocation<Spec>::template OptData<kIndex>, CmdlineError>
+Invocation<Spec>::parse_opt_data() {
     const Option& option   = _opts[kIndex];
     const RawOpt& raw      = _raw.opts[kIndex];
     constexpr OptSpec spec = Spec::opt_spec(kIndex);
@@ -1320,8 +1320,8 @@ Cmdline<Spec>::parse_opt_data() {
 // default-constructible.
 template <typename Spec>
 template <size_t kIndex, typename... Values>
-Expected<typename Cmdline<Spec>::ArgDataTuple, CmdlineError>
-Cmdline<Spec>::parse_arg_data_all(Values&&... values) const {
+Expected<typename Invocation<Spec>::ArgDataTuple, CmdlineError>
+Invocation<Spec>::parse_arg_data_all(Values&&... values) const {
     if constexpr (kIndex == Spec::narg) {
         return ArgDataTuple(std::forward<Values>(values)...);
     } else {
@@ -1341,8 +1341,8 @@ Cmdline<Spec>::parse_arg_data_all(Values&&... values) const {
 // default-constructible.
 template <typename Spec>
 template <size_t kIndex, typename... Values>
-Expected<typename Cmdline<Spec>::OptDataTuple, CmdlineError>
-Cmdline<Spec>::parse_opt_data_all(Values&&... values) {
+Expected<typename Invocation<Spec>::OptDataTuple, CmdlineError>
+Invocation<Spec>::parse_opt_data_all(Values&&... values) {
     if constexpr (kIndex == Spec::nopt) {
         return OptDataTuple(std::forward<Values>(values)...);
     } else {
@@ -1361,7 +1361,7 @@ Cmdline<Spec>::parse_opt_data_all(Values&&... values) {
 // Returns a typed positional result for one argument accessor.
 template <typename Spec>
 template <FixedString kName>
-decltype(auto) Cmdline<Spec>::arg() const {
+decltype(auto) Invocation<Spec>::arg() const {
     constexpr size_t index = Spec::find_arg_index(kName.view());
     if constexpr (index == kNotFound) {
         fail_accessor<AccessorErrorKind::kArgument, kName>();
@@ -1374,7 +1374,7 @@ decltype(auto) Cmdline<Spec>::arg() const {
 // Returns a typed option value, switch state, or count.
 template <typename Spec>
 template <FixedString kName>
-decltype(auto) Cmdline<Spec>::opt() const {
+decltype(auto) Invocation<Spec>::opt() const {
     if constexpr (Spec::is_help_name(kName.view())) {
         return (_raw.help_requested);
     } else {
@@ -1391,7 +1391,7 @@ decltype(auto) Cmdline<Spec>::opt() const {
 // Returns whether an option spelling was present on argv or a response file.
 template <typename Spec>
 template <FixedString kName>
-bool Cmdline<Spec>::set() const {
+bool Invocation<Spec>::set() const {
     if constexpr (Spec::is_help_name(kName.view())) {
         return _raw.help_requested;
     } else {
@@ -1407,7 +1407,7 @@ bool Cmdline<Spec>::set() const {
 
 // Converts runtime parse state into typed accessor data.
 template <typename Spec>
-Expected<void, CmdlineError> Cmdline<Spec>::materialize() {
+Expected<void, CmdlineError> Invocation<Spec>::materialize() {
     Expected<ArgDataTuple, CmdlineError> args = parse_arg_data_all();
     if (!args) {
         return Unexpected(args.error());
@@ -1423,4 +1423,4 @@ Expected<void, CmdlineError> Cmdline<Spec>::materialize() {
     return {};
 }
 
-}  // namespace cmd::detail
+}  // namespace cmd::internal

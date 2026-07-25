@@ -382,7 +382,7 @@ namespace cmd {
 //   An option hidden from generated usage text.
 //     `--debug-dump= [hidden]`
 
-namespace detail {
+namespace internal {
 
 // Keeps user code syntactically valid after an invalid spec has already emitted
 // its compile-time diagnostic. It prevents cascaded accessor errors.
@@ -442,16 +442,17 @@ struct InvalidCmdline {
     void print_warnings(FILE* = stderr) const {}
 };
 
-}  // namespace detail
+}  // namespace internal
 
 }  // namespace cmd
 
 template <>
-struct fmt::formatter<cmd::detail::InvalidCmdlineValue>
+struct fmt::formatter<cmd::internal::InvalidCmdlineValue>
     : fmt::formatter<std::string_view> {
     template <typename FormatContext>
     auto format(
-        const cmd::detail::InvalidCmdlineValue&, FormatContext& context) const {
+        const cmd::internal::InvalidCmdlineValue&,
+        FormatContext& context) const {
         return fmt::formatter<std::string_view>::format("", context);
     }
 };
@@ -459,20 +460,20 @@ struct fmt::formatter<cmd::detail::InvalidCmdlineValue>
 namespace cmd {
 
 template <FixedString kSpec, SpecTypeList... Lists>
-using Cmdline =
-    detail::Cmdline<typename detail::TypedSpecSelector<kSpec, Lists...>::type>;
+using Cmdline = internal::Invocation<
+    typename internal::TypedSpecSelector<kSpec, Lists...>::type>;
 
 // Parses argv using a compile-time validated spec and returns errors.
 template <FixedString kSpec, SpecTypeList... Lists>
 auto try_parse_cmdline(
     int argc, const char* const argv[], std::span<const UsageFace> faces = {}) {
-    constexpr auto spec = ValidatedSpec<kSpec>::raw;
+    constexpr auto spec = internal::ValidatedSpec<kSpec>::raw;
     if constexpr (!spec.valid) {
-        return Expected<detail::InvalidCmdline, CmdlineError>(
-            detail::InvalidCmdline{});
+        return Expected<internal::InvalidCmdline, CmdlineError>(
+            internal::InvalidCmdline{});
     } else {
-        using Spec = TypedSpec<kSpec, Lists...>;
-        using Type = detail::Cmdline<Spec>;
+        using Spec = internal::TypedSpec<kSpec, Lists...>;
+        using Type = internal::Invocation<Spec>;
         static_assert(Spec::defaults_valid);
         return Type::parse(argc, argv, faces);
     }
@@ -482,12 +483,12 @@ auto try_parse_cmdline(
 template <FixedString kSpec, SpecTypeList... Lists>
 auto parse_cmdline(
     int argc, const char* const argv[], std::span<const UsageFace> faces = {}) {
-    constexpr auto spec = ValidatedSpec<kSpec>::raw;
+    constexpr auto spec = internal::ValidatedSpec<kSpec>::raw;
     if constexpr (!spec.valid) {
-        return detail::InvalidCmdline{};
+        return internal::InvalidCmdline{};
     } else {
-        using Spec = TypedSpec<kSpec, Lists...>;
-        using Type = detail::Cmdline<Spec>;
+        using Spec = internal::TypedSpec<kSpec, Lists...>;
+        using Type = internal::Invocation<Spec>;
         static_assert(Spec::defaults_valid);
         Expected<Type, CmdlineError> runtime = Type::parse(argc, argv, faces);
 
@@ -501,7 +502,7 @@ auto parse_cmdline(
             return std::move(*runtime);
         }
 
-        detail::exit_with_error(runtime.error(), argc, argv, faces);
+        internal::exit_with_error(runtime.error(), argc, argv, faces);
     }
 }
 

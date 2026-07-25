@@ -10,7 +10,7 @@
 // like "no duplicate option names" and "choice defaults must be valid" are
 // checked in here. The main entry point is `check_spec`.
 
-namespace cmd {
+namespace cmd::internal {
 
 // Compares two parsed-spec ranges by the text they reference.
 template <size_t N, size_t M>
@@ -258,4 +258,4 @@ constexpr ParseStatus check_spec(const ParsedSpec<N, M>& spec) {
     return check_options(spec);
 }
 
-}  // namespace cmd
+}  // namespace cmd::internal

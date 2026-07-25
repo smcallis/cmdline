@@ -4,6 +4,10 @@
 
 namespace cmd {
 
+// Tests reach past the public surface on purpose, so the internal
+// namespace is opened once here rather than qualified at every use.
+using namespace internal;
+
 namespace {
 
 constexpr char kSpecText[] = R"(

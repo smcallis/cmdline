@@ -17,7 +17,7 @@
 // Compile-time syntax parsing and source-located validation live in
 // cmdline_parse.h and cmdline_check.h, respectively.
 
-namespace cmd {
+namespace cmd::internal {
 
 // Describes one positional argument declared by a command-line spec.
 struct PosArg {
@@ -250,4 +250,4 @@ inline std::vector<SpecLine> lines_with_help(
     return result;
 }
 
-}  // namespace cmd
+}  // namespace cmd::internal

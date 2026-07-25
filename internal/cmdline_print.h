@@ -21,7 +21,7 @@
 // formatting. Compile-time syntax parsing and semantic checks live in
 // cmdline_parse.h and cmdline_check.h.
 
-namespace cmd {
+namespace cmd::internal {
 
 // Returns whether generated output should include terminal styling.
 inline bool color_enabled(FILE* file) {
@@ -45,8 +45,6 @@ struct CmdlineContext {
 };
 
 inline constexpr size_t kContextSize = 80;
-
-namespace detail {
 
 // Holds one argv token escaped for display and a mapped source offset.
 struct QuotedArgvToken {
@@ -91,7 +89,7 @@ inline QuotedArgvToken quote_cmdline_token(
         if (token[i] == '\'') {
             result.text += "'\\''";
         } else if (is_control_char(token[i])) {
-            result.text += detail::escape_control_char(token[i]);
+            result.text += escape_control_char(token[i]);
         } else {
             result.text.push_back(token[i]);
         }
@@ -103,8 +101,6 @@ inline QuotedArgvToken quote_cmdline_token(
     result.text.push_back('\'');
     return result;
 }
-
-}  // namespace detail
 
 // Takes a reconstructed command line and caret column, then trims it to a
 // bounded window around the caret. Ellipses are inserted when text is removed
@@ -178,7 +174,7 @@ inline CmdlineContext make_cmdline_context(
             context.line.push_back(' ');
         }
 
-        detail::QuotedArgvToken token;
+        QuotedArgvToken token;
         if (argv[index] != nullptr) {
             // argv[0] is shown by its trailing component so the reconstructed
             // command line names the program the same way generated usage does.
@@ -187,7 +183,7 @@ inline CmdlineContext make_cmdline_context(
                 text = program_basename(text);
             }
 
-            token = detail::quote_cmdline_token(text, location.argument_offset);
+            token = quote_cmdline_token(text, location.argument_offset);
         }
 
         if (location.has_location &&
@@ -220,55 +216,6 @@ inline std::string join_message_values(
         text += value;
     }
     return text;
-}
-
-// Formats only the message portion of a structured runtime parse error.
-inline std::string cmdline_error_message(const CmdlineError& error) {
-    const CmdlineErrorInfo& info = error.info;
-    switch (info.type) {
-        case CmdlineErrorType::kBadChoice:
-            return fmt::format(
-                "'{}' is not an allowed value for {} (valid: {})", info.value,
-                info.subject, join_message_values(info.choices, "|"));
-
-        case CmdlineErrorType::kInvalidValue: {
-            std::string message = fmt::format(
-                "'{}' is not a valid {} for {}", info.value, info.type_name,
-                info.subject);
-            if (!info.reason.empty()) {
-                message += fmt::format(": {}", info.reason);
-            }
-            return message;
-        }
-
-        case CmdlineErrorType::kUnexpectedArgument:
-            return fmt::format("unexpected argument: {}", info.value);
-
-        case CmdlineErrorType::kUnexpectedPositional:
-            return fmt::format(
-                "unexpected positional argument: {}", info.value);
-
-        case CmdlineErrorType::kUnknownOption:
-            return fmt::format("unknown option: {}", info.subject);
-
-        case CmdlineErrorType::kNoValueAllowed:
-            return fmt::format("{} does not take a value", info.subject);
-
-        case CmdlineErrorType::kValueRequired:
-            return fmt::format("{} requires a value", info.subject);
-
-        case CmdlineErrorType::kRepeatedOption:
-            return fmt::format("{} was specified more than once", info.subject);
-
-        case CmdlineErrorType::kMissingArgument:
-            return fmt::format("missing positional argument: {}", info.subject);
-
-        case CmdlineErrorType::kMissingOptionValue:
-            return fmt::format("missing option value: {}", info.subject);
-
-        case CmdlineErrorType::kNone: return "command-line parsing failed";
-    }
-    return "command-line parsing failed";
 }
 
 // Appends the same floating gutter prefix used by generated usage text.
@@ -313,6 +260,63 @@ inline void append_cmdline_context(
         ' ');
     output += styled(find_face(faces, caret_face), "^-- ", color);
 }
+
+}  // namespace cmd::internal
+
+namespace cmd {
+
+// Formats only the message portion of a structured runtime parse error.
+inline std::string cmdline_error_message(const CmdlineError& error) {
+    const CmdlineErrorInfo& info = error.info;
+    switch (info.type) {
+        case CmdlineErrorType::kBadChoice:
+            return fmt::format(
+                "'{}' is not an allowed value for {} (valid: {})", info.value,
+                info.subject, internal::join_message_values(info.choices, "|"));
+
+        case CmdlineErrorType::kInvalidValue: {
+            std::string message = fmt::format(
+                "'{}' is not a valid {} for {}", info.value, info.type_name,
+                info.subject);
+            if (!info.reason.empty()) {
+                message += fmt::format(": {}", info.reason);
+            }
+            return message;
+        }
+
+        case CmdlineErrorType::kUnexpectedArgument:
+            return fmt::format("unexpected argument: {}", info.value);
+
+        case CmdlineErrorType::kUnexpectedPositional:
+            return fmt::format(
+                "unexpected positional argument: {}", info.value);
+
+        case CmdlineErrorType::kUnknownOption:
+            return fmt::format("unknown option: {}", info.subject);
+
+        case CmdlineErrorType::kNoValueAllowed:
+            return fmt::format("{} does not take a value", info.subject);
+
+        case CmdlineErrorType::kValueRequired:
+            return fmt::format("{} requires a value", info.subject);
+
+        case CmdlineErrorType::kRepeatedOption:
+            return fmt::format("{} was specified more than once", info.subject);
+
+        case CmdlineErrorType::kMissingArgument:
+            return fmt::format("missing positional argument: {}", info.subject);
+
+        case CmdlineErrorType::kMissingOptionValue:
+            return fmt::format("missing option value: {}", info.subject);
+
+        case CmdlineErrorType::kNone: return "command-line parsing failed";
+    }
+    return "command-line parsing failed";
+}
+
+}  // namespace cmd
+
+namespace cmd::internal {
 
 // Formats a runtime parse error, including one blank separator line, a
 // color-aware label, command-line context, a caret pointing at the error
@@ -710,8 +714,6 @@ inline void print_usage(
     fmt::print(file, "{}", usage_string(program, lines, args, faces, color));
 }
 
-namespace detail {
-
 // Prints a final diagnostic and exits with the corresponding error status.
 [[noreturn]] inline void exit_with_error(
     const CmdlineError& error, int argc, const char* const argv[],
@@ -725,6 +727,4 @@ namespace detail {
     std::exit(EXIT_FAILURE);
 }
 
-}  // namespace detail
-
-}  // namespace cmd
+}  // namespace cmd::internal

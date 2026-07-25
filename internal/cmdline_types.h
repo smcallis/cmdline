@@ -24,7 +24,7 @@
 // types, as well as built-in default types and the default type list. To add a
 // new built-in type simply define it down below and add it to DefaultSpecTypes.
 
-namespace cmd {
+namespace cmd::internal {
 
 struct StringType;
 struct IntType;
@@ -34,6 +34,10 @@ struct DoubleType;
 
 // The default type for untyped arguments and options.
 using DefaultType = StringType;
+
+}  // namespace cmd::internal
+
+namespace cmd {
 
 // Defines the type contract for a Type for option and argument values. A Type
 // is just a struct (or class) that exposes these three things:
@@ -53,9 +57,17 @@ concept SpecType = [] {
     };
 }();
 
+}  // namespace cmd
+
+namespace cmd::internal {
+
 // Selects an entry from a parameter pack by index.
 template <size_t index, typename... Entries>
 using ElementAt = std::tuple_element_t<index, std::tuple<Entries...>>;
+
+}  // namespace cmd::internal
+
+namespace cmd {
 
 // A TypeList is a wrapper around a parameter pack that can find matching types.
 template <SpecType... Types>
@@ -84,7 +96,8 @@ struct TypeList {
 
     // Selects the matching type inside this list, or the default type.
     template <auto Name>
-    using TypeByName = ElementAt<index(Name()), Types..., DefaultType>;
+    using TypeByName =
+        internal::ElementAt<index(Name()), Types..., internal::DefaultType>;
 };
 
 // Identifies a TypeList whose elements are all valid Types.
@@ -93,6 +106,10 @@ concept SpecTypeList = requires {  //
     // Calling a function with a SpecType arg pack must work using T.
     []<SpecType... Types>(TypeList<Types...>) {}(T{});  //
 };
+
+}  // namespace cmd
+
+namespace cmd::internal {
 
 // Returns the last type-list index that contains a type matching `name`.
 template <SpecTypeList... Lists>
@@ -219,6 +236,6 @@ struct DoubleType {
 using DefaultSpecTypes =
     TypeList<StringType, IntType, UintType, FloatType, DoubleType>;
 
-}  // namespace cmd
+}  // namespace cmd::internal
 
 #undef CMDLINE_CONSTEXPR_CHARCONV

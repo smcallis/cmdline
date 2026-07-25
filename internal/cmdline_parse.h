@@ -18,7 +18,7 @@
 // This file only concerns itself with syntax parsing. Semantic checks are done
 // in cmdline_check.h.
 
-namespace cmd {
+namespace cmd::internal {
 
 // Represents parser status for operations that do not produce a value. This is
 // intentionally simpler than `cmd::Expected` so compile-time spec parsing does
@@ -1167,4 +1167,4 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
     return spec;
 }
 
-}  // namespace cmd
+}  // namespace cmd::internal

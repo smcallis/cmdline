@@ -18,6 +18,10 @@
 
 namespace cmd {
 
+// Tests reach past the public surface on purpose, so the internal
+// namespace is opened once here rather than qualified at every use.
+using namespace internal;
+
 namespace {
 
 constexpr char kSpec[] = R"(
@@ -464,7 +468,7 @@ TEST(CmdlineTest, ResponseFileFanOutIsBounded) {
     )">(2, argv);
 
     ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
-    EXPECT_LE(parsed->arg<"values">().size(), detail::kMaxResponseTokens);
+    EXPECT_LE(parsed->arg<"values">().size(), kMaxResponseTokens);
 }
 
 TEST(CmdlineTest, UnreadableResponseFilesRemainLiteralTokens) {

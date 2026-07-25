@@ -26,6 +26,10 @@ struct FixedString {
     constexpr std::string_view view() const { return value; }
 };
 
+}  // namespace cmd
+
+namespace cmd::internal {
+
 // Owns constexpr text so parsed specs can be structural template arguments.
 template <size_t N>
 struct StaticText {
@@ -530,30 +534,6 @@ constexpr void append_normalized_spec(
     }
 }
 
-// Joins two command specs after normalizing each side independently. Here
-// normalizing means stripping the initial blank line and removing leading
-// indentation shared by the spec's non-blank lines.
-template <FixedString kFirst, FixedString kSecond>
-consteval auto join_specs() {
-    constexpr size_t kFirstSize  = normalized_spec_size(kFirst.view());
-    constexpr size_t kSecondSize = normalized_spec_size(kSecond.view());
-    constexpr size_t kSeparator =
-        kFirstSize != 0 && kSecondSize != 0 &&
-                !normalized_spec_ends_with_newline(kFirst.view())
-            ? 1
-            : 0;
-
-    FixedString<kFirstSize + kSeparator + kSecondSize + 1> output;
-    size_t position = 0;
-    append_normalized_spec(output, position, kFirst.view());
-    if constexpr (kSeparator != 0) {
-        output.value[position++] = '\n';
-    }
-    append_normalized_spec(output, position, kSecond.view());
-    output.value[position] = '\0';
-    return output;
-}
-
 // Counts source lines, including the trailing empty line after a final newline.
 constexpr size_t count_lines(std::string_view source) {
     if (source.empty()) {
@@ -637,6 +617,36 @@ constexpr SourceLineRange source_line_context(
     }
 
     return {first, last};
+}
+
+}  // namespace cmd::internal
+
+namespace cmd {
+
+// Joins two command specs after normalizing each side independently. Here
+// normalizing means stripping the initial blank line and removing leading
+// indentation shared by the spec's non-blank lines.
+template <FixedString kFirst, FixedString kSecond>
+consteval auto join_specs() {
+    using namespace internal;
+
+    constexpr size_t kFirstSize  = normalized_spec_size(kFirst.view());
+    constexpr size_t kSecondSize = normalized_spec_size(kSecond.view());
+    constexpr size_t kSeparator =
+        kFirstSize != 0 && kSecondSize != 0 &&
+                !normalized_spec_ends_with_newline(kFirst.view())
+            ? 1
+            : 0;
+
+    FixedString<kFirstSize + kSeparator + kSecondSize + 1> output;
+    size_t position = 0;
+    append_normalized_spec(output, position, kFirst.view());
+    if constexpr (kSeparator != 0) {
+        output.value[position++] = '\n';
+    }
+    append_normalized_spec(output, position, kSecond.view());
+    output.value[position] = '\0';
+    return output;
 }
 
 }  // namespace cmd

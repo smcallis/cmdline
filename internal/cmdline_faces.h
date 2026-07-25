@@ -25,6 +25,10 @@ struct UsageFace {
     fmt::text_style style{};
 };
 
+}  // namespace cmd
+
+namespace cmd::internal {
+
 // Maps face names to terminal styles.
 using FaceMap = std::unordered_map<std::string, fmt::text_style>;
 
@@ -172,4 +176,4 @@ inline FaceMap default_faces(std::span<const UsageFace> override = {}) {
     return faces;
 }
 
-}  // namespace cmd
+}  // namespace cmd::internal

@@ -129,13 +129,14 @@ struct ParseError {
         kVariadicArgNotLast,
     };
 
-    SourceLocation location = {};
-    Type type               = kUnknown;
+    internal::SourceLocation location = {};
+    Type type                         = kUnknown;
 
     constexpr ParseError() = default;
 
     // Builds a command-spec parser error at a source location.
-    constexpr ParseError(SourceLocation source_location, Type error_type)
+    constexpr ParseError(
+        internal::SourceLocation source_location, Type error_type)
         : location(source_location), type(error_type) {}
 
     // Returns the user-facing message for one parser error type.
@@ -422,6 +423,10 @@ enum class AccessorErrorKind {
 template <AccessorErrorKind kKind, auto kName>
 struct AccessorError {};
 
+}  // namespace cmd
+
+namespace cmd::internal {
+
 // Provides a dependent false value for delayed static assertions.
 template <typename>
 inline constexpr bool kAlwaysFalse = false;
@@ -568,6 +573,6 @@ consteval void fail_parsed() {
 }
 #endif
 
-}  // namespace cmd
+}  // namespace cmd::internal
 
 #undef CMDLINE_HAS_STATIC_ASSERT_MESSAGE

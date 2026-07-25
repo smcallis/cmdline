@@ -14,7 +14,7 @@
 // Syntax parsing, source-located validation, and runtime state/formatting live
 // in other layers.
 
-namespace cmd {
+namespace cmd::internal {
 
 // Classifies each source line so help output can preserve spec layout.
 enum class LineType {
@@ -142,4 +142,4 @@ inline constexpr bool needs_cmdline_quote(std::string_view token) {
     return false;
 }
 
-}  // namespace cmd
+}  // namespace cmd::internal
