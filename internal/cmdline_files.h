@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -36,10 +37,11 @@ struct ResponseToken {
 struct ResponseCursor {
     std::string_view source;
     std::string_view name;
-    size_t offset = 0;
-    size_t line   = 1;
-    size_t column = 0;
-    size_t start  = 0;
+    size_t offset                                  = 0;
+    size_t line                                    = 1;
+    size_t column                                  = 0;
+    size_t start                                   = 0;
+    std::shared_ptr<const std::string> cached_line = {};
 
     // Returns whether all source text has been consumed.
     bool done() const { return offset >= source.size(); }
@@ -52,17 +54,23 @@ struct ResponseCursor {
         return source[offset];
     }
 
-    // Returns the current full line without its trailing newline.
-    std::string_view line_text() const {
-        size_t end = source.find('\n', start);
-        if (end == std::string_view::npos) {
-            end = source.size();
-        }
+    // Returns the current line, shared across every token on it. Building it
+    // once per line rather than once per token is what keeps a file holding
+    // thousands of tokens on one line from costing quadratic time and memory.
+    std::shared_ptr<const std::string> shared_line() {
+        if (cached_line == nullptr) {
+            size_t end = source.find('\n', start);
+            if (end == std::string_view::npos) {
+                end = source.size();
+            }
 
-        if (end > start && source[end - 1] == '\r') {
-            --end;
+            if (end > start && source[end - 1] == '\r') {
+                --end;
+            }
+            cached_line = std::make_shared<const std::string>(
+                source.substr(start, end - start));
         }
-        return source.substr(start, end - start);
+        return cached_line;
     }
 
     // Advances the cursor by one character while tracking line and column.
@@ -75,8 +83,9 @@ struct ResponseCursor {
         ++offset;
         if (ch == '\n') {
             ++line;
-            column = 0;
-            start  = offset;
+            column      = 0;
+            start       = offset;
+            cached_line = nullptr;
         } else {
             ++column;
         }
@@ -160,7 +169,7 @@ inline std::optional<ResponseToken> parse_response_token(
 
     ResponseToken token{
         .location = ValueLocation::response_file(
-            cursor.name, cursor.line, cursor.line_text(), cursor.column),
+            cursor.name, cursor.line, cursor.shared_line(), cursor.column),
     };
     while (!cursor.done()) {
         char ch = cursor.peek();

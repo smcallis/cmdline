@@ -471,6 +471,31 @@ TEST(CmdlineTest, ResponseFileFanOutIsBounded) {
     EXPECT_LE(parsed->arg<"values">().size(), kMaxResponseTokens);
 }
 
+TEST(CmdlineTest, ResponseFileTokensShareTheirSourceLine) {
+    // Tokens on one line used to hold a copy of that line each, which made a
+    // file with many tokens on a single line cost quadratic time and memory.
+    // Timing is too flaky to assert, so the sharing itself is checked instead.
+    ResponseFile file("alpha beta gamma\ndelta epsilon\n");
+    std::string response = file.argv_token();
+    const char* argv[]   = {"tool", response.c_str()};
+
+    std::vector<ResponseToken> tokens = expand_response_files(2, argv);
+    ASSERT_EQ(tokens.size(), 6u);
+
+    // argv[0] carries no source line at all.
+    EXPECT_EQ(tokens[0].location.source_text, nullptr);
+
+    // The three tokens on line one share one allocation, and line two has its
+    // own rather than reusing the first.
+    EXPECT_EQ(tokens[1].location.source_text, tokens[2].location.source_text);
+    EXPECT_EQ(tokens[1].location.source_text, tokens[3].location.source_text);
+    EXPECT_EQ(tokens[4].location.source_text, tokens[5].location.source_text);
+    EXPECT_NE(tokens[1].location.source_text, tokens[4].location.source_text);
+
+    EXPECT_EQ(tokens[1].location.source_line(), "alpha beta gamma");
+    EXPECT_EQ(tokens[4].location.source_line(), "delta epsilon");
+}
+
 TEST(CmdlineTest, DoubleDashStopsResponseFileExpansion) {
     ResponseFile file("one two");
 

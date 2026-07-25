@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -245,8 +246,18 @@ struct ValueLocation {
     size_t argument_offset  = 0;
     std::string source_name = {};
     size_t source_row       = 0;
-    std::string source_line = {};
     size_t source_column    = 0;
+
+    // The source line is shared rather than copied because every token on one
+    // response-file line carries the same text, and a line holding thousands of
+    // tokens would otherwise be stored thousands of times.
+    std::shared_ptr<const std::string> source_text = {};
+
+    // Returns the source line, which is empty for values that came from argv.
+    std::string_view source_line() const {
+        return source_text ? std::string_view(*source_text)
+                           : std::string_view();
+    }
 
     // Builds a source location for one argv value.
     static ValueLocation argv(size_t index, size_t offset = 0) {
@@ -260,22 +271,22 @@ struct ValueLocation {
 
     // Builds a source location for one response file token.
     static ValueLocation response_file(
-        std::string_view name, size_t row, std::string_view line,
-        size_t column) {
+        std::string_view name, size_t row,
+        std::shared_ptr<const std::string> line, size_t column) {
         return {
             .origin        = ValueOrigin::kResponseFile,
             .has_location  = true,
             .source_name   = std::string(name),
             .source_row    = row,
-            .source_line   = std::string(line),
             .source_column = column,
+            .source_text   = std::move(line),
         };
     }
 
     // Returns this location with `offset` added to the caret column.
     ValueLocation with_offset(size_t offset) const {
         ValueLocation copy = *this;
-        if (!copy.source_line.empty()) {
+        if (!copy.source_line().empty()) {
             copy.source_column += offset;
         } else {
             copy.argument_offset += offset;
@@ -292,8 +303,8 @@ struct ValueLocation {
         line += value;
         return {
             .origin        = ValueOrigin::kEnvironment,
-            .source_line   = std::move(line),
             .source_column = column,
+            .source_text = std::make_shared<const std::string>(std::move(line)),
         };
     }
 
@@ -305,8 +316,8 @@ struct ValueLocation {
         line += "]";
         return {
             .origin        = ValueOrigin::kDefault,
-            .source_line   = std::move(line),
             .source_column = column,
+            .source_text = std::make_shared<const std::string>(std::move(line)),
         };
     }
 };

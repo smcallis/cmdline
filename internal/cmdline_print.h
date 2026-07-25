@@ -195,12 +195,12 @@ inline CmdlineContext trim_cmdline_context(CmdlineContext context) {
 inline CmdlineContext make_cmdline_context(
     const CmdlineError& error, int argc, const char* const argv[]) {
     const ValueLocation& location = error.location;
-    if (!location.source_line.empty()) {
+    if (!location.source_line().empty()) {
         // Response file and environment text reaches here unquoted, so it is
         // escaped the same way an argv token would be and the caret offset is
         // remapped through the escaping.
         const QuotedArgvToken line =
-            escape_control_text(location.source_line, location.source_column);
+            escape_control_text(location.source_line(), location.source_column);
         return trim_cmdline_context(
             CmdlineContext{
                 .source_name = escaped(location.source_name),
