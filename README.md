@@ -327,6 +327,13 @@ quotes, and backslash escapes can preserve whitespace or include special
 characters. Response files may refer to other response files. If a response file
 cannot be read, the original `@file` token is left unchanged.
 
+Expansion stops at `--`, so `tool -- @name` passes a literal `@name` argument
+even when a file of that name exists. Because a response-file path may come
+from an untrusted argument, anything that is not a regular file, and any file
+past an internal size budget, counts as unreadable rather than being read: a
+FIFO would otherwise block forever and a character device would never end.
+Expansion is also bounded in depth, file count, and total bytes.
+
 Generated usage preserves declaration order. It is colorized when printed to a
 TTY. Set `FORCE_COLOR` to force color output. Set `NO_COLOR` to disable color
 output, which always wins.

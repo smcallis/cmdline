@@ -471,6 +471,30 @@ TEST(CmdlineTest, ResponseFileFanOutIsBounded) {
     EXPECT_LE(parsed->arg<"values">().size(), kMaxResponseTokens);
 }
 
+TEST(CmdlineTest, DoubleDashStopsResponseFileExpansion) {
+    ResponseFile file("one two");
+
+    constexpr char kSpec[] = R"(
+        _Arguments
+          <values>*  Values.
+    )";
+
+    // Before the terminator the token expands, matching GCC.
+    std::string response        = file.argv_token();
+    const char* expanded_argv[] = {"tool", response.c_str()};
+    auto expanded               = try_parse_cmdline<kSpec>(2, expanded_argv);
+    ASSERT_TRUE(expanded) << cmdline_error_message(expanded.error());
+    EXPECT_EQ(
+        expanded->arg<"values">(), (std::vector<std::string>{"one", "two"}));
+
+    // After it the token is a plain value, which is the only way to pass a
+    // literal '@name' when a readable file of that name exists.
+    const char* literal_argv[] = {"tool", "--", response.c_str()};
+    auto literal               = try_parse_cmdline<kSpec>(3, literal_argv);
+    ASSERT_TRUE(literal) << cmdline_error_message(literal.error());
+    EXPECT_EQ(literal->arg<"values">(), (std::vector<std::string>{response}));
+}
+
 TEST(CmdlineTest, ResponseFilesWithEmptyLeavesAreBounded) {
     // Every level includes the next twice and the leaf is empty, so no output
     // token is ever produced and a budget counting only tokens never fires.

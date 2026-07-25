@@ -253,6 +253,9 @@ namespace cmd {
 //   double quotes, and backslash escapes can preserve whitespace or include
 //   special characters. Response files may refer to other response files. If a
 //   response file cannot be read, the original `@file` token is left unchanged.
+//   Expansion stops at `--`, so a token after it keeps its literal `@` text.
+//   Files that are not regular files, and files past an internal size budget,
+//   count as unreadable so an untrusted path cannot stall or exhaust a program.
 //
 //   Generated usage preserves declaration order. It is colorized when written
 //   to a TTY. Set FORCE_COLOR to force color output. Set NO_COLOR to disable

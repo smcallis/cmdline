@@ -210,8 +210,9 @@ inline constexpr size_t kMaxResponseBytes  = 1u << 24;
 struct ResponseExpansion {
     std::vector<ResponseToken> output;
     std::vector<std::string> open;
-    size_t files = 0;
-    size_t bytes = 0;
+    size_t files    = 0;
+    size_t bytes    = 0;
+    bool terminated = false;
 
     // Returns whether a path is already being expanded further up the chain.
     bool is_open(std::string_view path) const {
@@ -261,7 +262,14 @@ inline void append_response_file_tokens(
 // expansion failing silently.
 inline void append_expanded_response_token(
     ResponseExpansion& state, ResponseToken token, int depth) {
-    if (depth <= kMaxResponseDepth && state.has_room() &&
+    // Everything after "--" is a positional value, so a token that looks like a
+    // response file past that point is left alone. This is also the only way to
+    // pass a literal '@name' argument when a file of that name exists.
+    if (token.value == "--") {
+        state.terminated = true;
+    }
+
+    if (!state.terminated && depth <= kMaxResponseDepth && state.has_room() &&
         token.value.starts_with('@')) {
         std::string_view path(token.value);
         path.remove_prefix(1);
