@@ -110,6 +110,22 @@ the header manually, compile as C++20/23 or C++26 and link `{fmt}`. If your
 standard library does not provide `<expected>`, put TartanLlama `expected.hpp`
 next to `cmdline.h`.
 
+### Fuzzing
+
+The parsing and diagnostic paths have libFuzzer targets that assert invariants
+rather than only watching for crashes, since wrong columns and unbounded work
+are the failures worth catching there:
+
+```sh
+cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMDLINE_BUILD_FUZZERS=ON
+cmake --build build-fuzz --target fuzz_diagnostics fuzz_argv fuzz_response_tokens
+./build-fuzz/fuzz_diagnostics -max_total_time=60
+```
+
+Sanitize with clang. GCC with `-fsanitize=address` makes constant evaluation of
+the spec fail, so every spec silently takes the invalid-spec path and the build
+exercises nothing.
+
 ## The Spec
 
 A spec is ordinary text with a small amount of markup. Common leading

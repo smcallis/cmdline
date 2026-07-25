@@ -1469,6 +1469,58 @@ TEST(CmdlineTest, TrimmedContextStaysValidUtf8) {
     }
 }
 
+// Sweeps trimming across every alignment of a multi-byte line against the
+// window edge. Example-based tests only cover the shapes their author pictured,
+// which is how a trimming bug survives a green suite.
+TEST(CmdlineTest, TrimmedContextHoldsItsInvariantsAcrossAlignments) {
+    for (size_t chars = 1; chars <= 60; ++chars) {
+        for (int width = 2; width <= 4; ++width) {
+            std::string glyph = width == 2   ? "é"
+                                : width == 3 ? "日"
+                                             : "\U0001F680";
+            std::string line;
+            for (size_t index = 0; index < chars; ++index) {
+                line += glyph;
+            }
+
+            for (size_t column = 0; column <= line.size(); ++column) {
+                if (!is_utf8_boundary(line, column)) {
+                    continue;
+                }
+
+                CmdlineContext context;
+                context.line   = line;
+                context.column = column;
+                context        = trim_cmdline_context(std::move(context));
+
+                EXPECT_LE(context.column, context.line.size())
+                    << "chars=" << chars << " width=" << width;
+                EXPECT_TRUE(is_utf8_boundary(context.line, context.column))
+                    << "chars=" << chars << " width=" << width;
+            }
+        }
+    }
+}
+
+TEST(CmdlineTest, DisplayWidthIsBoundedByLength) {
+    // Width is summed per code point, so no input can report more than two
+    // columns per byte however malformed it is.
+    const std::string samples[] = {
+        "",
+        "plain",
+        "éé",
+        "日本",
+        "\U0001F680",
+        std::string("\xff\xfe\x80\x80", 4),
+        std::string("\xe0", 1),
+        std::string("\xf0\x9f", 2),
+    };
+
+    for (const std::string& sample : samples) {
+        EXPECT_LE(display_width(sample), 2 * sample.size()) << sample.size();
+    }
+}
+
 TEST(CmdlineTest, RuntimeErrorContextIsTrimmedAroundBadArgument) {
     std::string left(70, 'a');
     std::string right(70, 'b');

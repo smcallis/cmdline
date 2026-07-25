@@ -12,6 +12,11 @@ option(
     "Treat cmdline project warnings as errors"
     OFF)
 
+option(
+    CMDLINE_BUILD_FUZZERS
+    "Build libFuzzer targets for the parsing and diagnostic paths (clang only)"
+    OFF)
+
 find_package(fmt REQUIRED CONFIG)
 
 # Below C++23 the library needs the TartanLlama expected polyfill. Probing for
@@ -67,7 +72,10 @@ set(
     tests/compile_fail/invalid_spec_numeric_accessor.cc
     tests/compile_fail/type_only_invalid_spec.cc
     tests/compile_fail/unknown_option_accessor.cc
-    tests/compile_fail/uint_invalid_default.cc)
+    tests/compile_fail/uint_invalid_default.cc
+    tests/fuzz/fuzz_argv.cc
+    tests/fuzz/fuzz_diagnostics.cc
+    tests/fuzz/fuzz_response_tokens.cc)
 
 find_program(CLANG_FORMAT_EXE NAMES clang-format-20)
 
@@ -111,6 +119,31 @@ target_compile_features(cmdline INTERFACE cxx_std_20)
 add_executable(example example.cc)
 target_link_libraries(example PRIVATE cmdline)
 cmdline_enable_warnings(example)
+
+# The fuzzers assert invariants rather than only looking for crashes, because
+# the failures worth catching here are wrong columns and unbounded work, not
+# segfaults. They need clang for libFuzzer.
+#
+# Note that GCC with -fsanitize=address makes constant evaluation of the spec
+# fail, so every spec silently falls back to the invalid-spec path and a
+# sanitized GCC build exercises nothing. Sanitize with clang.
+if(CMDLINE_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "CMDLINE_BUILD_FUZZERS requires clang for libFuzzer")
+    endif()
+
+    foreach(fuzz_name IN ITEMS diagnostics argv response_tokens)
+        add_executable(fuzz_${fuzz_name} tests/fuzz/fuzz_${fuzz_name}.cc)
+        target_link_libraries(fuzz_${fuzz_name} PRIVATE cmdline)
+        target_compile_options(
+            fuzz_${fuzz_name}
+            PRIVATE -g -fsanitize=fuzzer,address,undefined
+            -fno-sanitize-recover=all)
+        target_link_options(
+            fuzz_${fuzz_name}
+            PRIVATE -fsanitize=fuzzer,address,undefined)
+    endforeach()
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
