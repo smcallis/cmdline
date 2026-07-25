@@ -1161,6 +1161,46 @@ TEST(CmdlineTest, RuntimeErrorContextUsesUsageGutterForMissingArguments) {
         std::string::npos);
 }
 
+TEST(CmdlineTest, RuntimeErrorContextDisplaysBasenameForUnixProgramPath) {
+    const char* argv[] = {"./build/sync", "--format", "xml"};
+
+    auto parsed = try_parse_cmdline<kSpec>(3, argv);
+
+    ASSERT_FALSE(parsed);
+    std::string error = format_cmdline_error(
+        parsed.error(), 3, argv, default_syntax_faces(), false);
+
+    EXPECT_NE(error.find("\n │  sync --format xml\n"), std::string::npos);
+    EXPECT_EQ(error.find("./build/sync"), std::string::npos);
+}
+
+TEST(CmdlineTest, RuntimeErrorContextDisplaysBasenameForWindowsProgramPath) {
+    const char* argv[] = {R"(C:\tools\sync.exe)", "--format", "xml"};
+
+    auto parsed = try_parse_cmdline<kSpec>(3, argv);
+
+    ASSERT_FALSE(parsed);
+    std::string error = format_cmdline_error(
+        parsed.error(), 3, argv, default_syntax_faces(), false);
+
+    EXPECT_NE(error.find("\n │  sync.exe --format xml\n"), std::string::npos);
+    EXPECT_EQ(error.find(R"(C:\tools\sync.exe)"), std::string::npos);
+}
+
+TEST(CmdlineTest, RuntimeErrorCaretFollowsTruncatedProgramName) {
+    const char* argv[] = {"/opt/a/very/long/path/sync", "--bogus"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "--bogus"),
+        .location = ValueLocation::argv(1),
+    };
+
+    CmdlineContext context = make_cmdline_context(error, 2, argv);
+
+    EXPECT_EQ(context.line, "sync --bogus");
+    EXPECT_EQ(context.column, context.line.find("--bogus"));
+}
+
 TEST(CmdlineTest, RejectsExtraPositionalArguments) {
     const char* argv[] = {"tool", "input", "extra"};
 

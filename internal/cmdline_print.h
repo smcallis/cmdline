@@ -147,8 +147,14 @@ inline CmdlineContext make_cmdline_context(
 
         detail::QuotedArgvToken token;
         if (argv[index] != nullptr) {
-            token = detail::quote_cmdline_token(
-                argv[index], location.argument_offset);
+            // argv[0] is shown by its trailing component so the reconstructed
+            // command line names the program the same way generated usage does.
+            std::string_view text = argv[index];
+            if (index == 0) {
+                text = program_basename(text);
+            }
+
+            token = detail::quote_cmdline_token(text, location.argument_offset);
         }
 
         if (location.has_location &&

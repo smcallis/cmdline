@@ -56,6 +56,13 @@ static_assert(kSpec.opts[8].value_type == ValueType::kString);
 static_assert(kSpec.opts[8].required);
 static_assert(kSpec.opts[9].counting);
 
+static_assert(program_basename("sync") == "sync");
+static_assert(program_basename("./build/sync") == "sync");
+static_assert(program_basename(R"(C:\tools\sync.exe)") == "sync.exe");
+static_assert(program_basename("/usr/bin/sync///") == "sync");
+static_assert(program_basename("///").empty());
+static_assert(program_basename("").empty());
+
 TEST(CmdlineParserTest, ParsesCompileTimeSpecMetadata) {
     EXPECT_EQ(kSpec.narg, 3);
     EXPECT_EQ(kSpec.nopt, 11);

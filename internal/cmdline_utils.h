@@ -310,6 +310,24 @@ constexpr TextRange TextRange::trimmed(std::string_view source) const {
     return TextRange::From(source, trim(view(source)));
 }
 
+// Returns the trailing component of a program path, ignoring any trailing
+// separators. Generated usage and runtime diagnostics both name the program
+// this way, so a long invocation path never crowds the output.
+constexpr std::string_view program_basename(std::string_view path) {
+    const size_t end = path.find_last_not_of("/\\");
+    if (end == std::string_view::npos) {
+        return {};
+    }
+
+    path               = path.substr(0, end + 1);
+    const size_t begin = path.find_last_of("/\\");
+    if (begin == std::string_view::npos) {
+        return path;
+    }
+
+    return path.substr(begin + 1);
+}
+
 // Removes one leading empty or blank line from a spec string.
 constexpr std::string_view trim_source(std::string_view source) {
     size_t offset = 0;
