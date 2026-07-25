@@ -192,9 +192,12 @@ struct ParseError {
     }
 };
 
-// Carries a value parser failure message.
+// Carries a value parser failure message. The text is owned rather than viewed
+// because a custom type's parse() normally formats the reason into a temporary,
+// and the message is not read until diagnostics render, long after any such
+// temporary would be gone.
 struct TypeConversionError {
-    std::string_view message{};
+    std::string message;
 
     constexpr TypeConversionError() = default;
 

@@ -121,6 +121,24 @@ struct RuntimePortType {
     }
 };
 
+// Custom type whose failure reason is formatted into a temporary, which is the
+// natural way to write one and the case an unowned message would dangle on.
+struct FormattedPortType {
+    using type = int;
+
+    static constexpr std::string_view name = "formatted-port";
+
+    // Parses a decimal port number, naming the offending text on failure.
+    static Expected<type, TypeConversionError> parse(std::string_view text) {
+        Expected<int, TypeConversionError> port = PortType::parse(text);
+        if (!port) {
+            return Unexpected(
+                TypeConversionError(fmt::format("'{}' is out of range", text)));
+        }
+        return *port;
+    }
+};
+
 // Custom type that only accepts one comma-containing scalar value.
 struct CommaType {
     using type = int;
@@ -1154,6 +1172,22 @@ TEST(CmdlineTest, RuntimeErrorContextPointsAtBadArgument) {
             "^-- 'xml' is not an allowed value for --format/-f "
             "(valid: json|yaml)"),
         std::string::npos);
+}
+
+TEST(CmdlineTest, TypeConversionErrorOutlivesATemporaryReason) {
+    const char* argv[] = {"server", "bad"};
+
+    auto parsed = try_parse_cmdline<
+        R"(
+        _Arguments
+          <port:formatted-port>
+    )",
+        TypeList<FormattedPortType>>(2, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(
+        cmdline_error_message(parsed.error()),
+        "'bad' is not a valid formatted-port for port: 'bad' is out of range");
 }
 
 TEST(CmdlineTest, RuntimeErrorContextQuotesArgumentsWithSpaces) {
