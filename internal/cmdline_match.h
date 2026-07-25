@@ -722,9 +722,11 @@ class Cmdline {
         }
 
         if (!index) {
+            // Naming the spelling rather than the whole token keeps an inline
+            // value, which may be a secret, out of the diagnostic.
             return Unexpected(make_error(
                 ErrorCode::kUnknown,
-                subject_info(CmdlineErrorType::kUnknownOption, token),
+                subject_info(CmdlineErrorType::kUnknownOption, option_token),
                 _argv.location()));
         }
 

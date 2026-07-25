@@ -1376,6 +1376,23 @@ TEST(CmdlineTest, ShortOptionsRejectAttachedValuesWithoutEquals) {
     EXPECT_EQ(cmdline_error_message(parsed.error()), "unknown option: -ovalue");
 }
 
+TEST(CmdlineTest, UnknownOptionErrorsOmitTheInlineValue) {
+    const char* argv[] = {"tool", "--tokn=hunter2"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --token=  Access token.
+    )">(2, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(parsed.error().code, ErrorCode::kUnknown);
+    EXPECT_EQ(cmdline_error_message(parsed.error()), "unknown option: --tokn");
+
+    std::string error = format_cmdline_error(
+        parsed.error(), 2, argv, default_syntax_faces(), false);
+    EXPECT_EQ(error.find("hunter2", error.find("^--")), std::string::npos);
+}
+
 TEST(CmdlineTest, RejectsMissingOptionValueAfterOptionToken) {
     const char* argv[] = {"tool", "--name"};
 
@@ -1824,8 +1841,7 @@ TEST(CmdlineTest, HelpSwitchRejectsInlineValues) {
     ASSERT_FALSE(grouped_help);
     EXPECT_EQ(grouped_help.error().code, ErrorCode::kUnknown);
     EXPECT_EQ(
-        cmdline_error_message(grouped_help.error()),
-        "unknown option: -vh=true");
+        cmdline_error_message(grouped_help.error()), "unknown option: -vh");
 }
 
 TEST(CmdlineTest, ParseCmdlinePrintsHelpAndExits) {
