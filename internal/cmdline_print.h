@@ -691,8 +691,7 @@ namespace detail {
         format_cmdline_error(
             error, argc, argv, face_map, color_enabled(stderr)));
 
-    int code = static_cast<int>(error.code);
-    std::exit(code == 0 ? EXIT_FAILURE : code);
+    std::exit(EXIT_FAILURE);
 }
 
 }  // namespace detail

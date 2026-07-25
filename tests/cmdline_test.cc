@@ -1875,8 +1875,43 @@ TEST(CmdlineTest, ParseCmdlinePrintsErrorsAndExits) {
                   <dest>    Destination path.
             )">(2, argv);
         },
-        ::testing::ExitedWithCode(static_cast<int>(ErrorCode::kUnderflow)),
+        ::testing::ExitedWithCode(EXIT_FAILURE),
         "missing positional argument: dest");
+}
+
+TEST(CmdlineTest, ParseCmdlineUsesOneExitCodeForEveryError) {
+    const char* choice_argv[] = {"tool", "--format", "xml"};
+
+    EXPECT_EXIT(
+        {
+            (void)parse_cmdline<R"(
+                _Options
+                  --format=[json|yaml]  Output format.
+            )">(3, choice_argv);
+        },
+        ::testing::ExitedWithCode(EXIT_FAILURE), "is not an allowed value");
+
+    const char* unknown_argv[] = {"tool", "--bogus"};
+
+    EXPECT_EXIT(
+        {
+            (void)parse_cmdline<R"(
+                _Options
+                  --format=[json|yaml]  Output format.
+            )">(2, unknown_argv);
+        },
+        ::testing::ExitedWithCode(EXIT_FAILURE), "unknown option");
+
+    const char* repeated_argv[] = {"tool", "--dry-run", "--dry-run"};
+
+    EXPECT_EXIT(
+        {
+            (void)parse_cmdline<R"(
+                _Options
+                  --dry-run  Validate only.
+            )">(3, repeated_argv);
+        },
+        ::testing::ExitedWithCode(EXIT_FAILURE), "specified more than once");
 }
 
 TEST(CmdlineTest, HidesHiddenOptionsFromHelp) {
