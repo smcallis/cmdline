@@ -14,6 +14,28 @@ option(
 
 find_package(fmt REQUIRED CONFIG)
 
+# Below C++23 the library needs the TartanLlama expected polyfill. Probing for
+# it here turns a wall of template errors deep in a translation unit into one
+# actionable configure-time message.
+if(CMAKE_CXX_STANDARD LESS 23)
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR})
+    check_cxx_source_compiles(
+        "#include \"internal/cmdline_error.h\"
+         int main() { return 0; }"
+        CMDLINE_HAS_USABLE_EXPECTED)
+    unset(CMAKE_REQUIRED_INCLUDES)
+
+    if(NOT CMDLINE_HAS_USABLE_EXPECTED)
+        message(
+            FATAL_ERROR
+            "cmdline needs std::expected or the TartanLlama expected polyfill "
+            "when building below C++23. Put the polyfill at tl/expected.hpp or "
+            "expected.hpp next to cmdline.h, or build as C++23 or later. "
+            "See README.md.")
+    endif()
+endif()
+
 add_custom_target(
     copy_compile_commands ALL
     COMMAND ${CMAKE_COMMAND} -E create_symlink

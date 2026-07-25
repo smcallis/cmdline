@@ -25,19 +25,24 @@
 #define CMDLINE_HAS_STD_EXPECTED 1
 #else
 #define CMDLINE_HAS_TL_EXPECTED 1
+// The 'tl/' spellings name the polyfill unambiguously, so they are searched
+// first. A bare 'expected.hpp' is a common enough file name that an unrelated
+// header could sit next to cmdline.h, and preferring it would shadow a
+// correctly installed polyfill.
 #if __has_include("../tl/expected.hpp")
 #include "../tl/expected.hpp"
-#elif __has_include("../expected.hpp")
-#include "../expected.hpp"
 #elif __has_include(<tl/expected.hpp>)
 #include <tl/expected.hpp>
+#elif __has_include("../expected.hpp")
+#include "../expected.hpp"
 #else
 #error \
-    "cmdline requires <expected> or TartanLlama expected.hpp next to cmdline.h"
+    "cmdline needs <expected> or the TartanLlama polyfill as tl/expected.hpp or expected.hpp next to cmdline.h"
 #endif
 
 #ifndef TL_EXPECTED_HPP
-#error "cmdline expected polyfill support requires TartanLlama expected.hpp"
+#error \
+    "cmdline found an expected.hpp next to cmdline.h that is not the TartanLlama polyfill"
 #endif
 #endif
 

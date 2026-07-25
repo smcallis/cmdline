@@ -263,8 +263,11 @@ when either happens. It calls `std::exit(EXIT_SUCCESS)` after printing help and
 `cmd::Expected<cmdline, CmdlineError>` instead. By default that aliases
 `std::expected`. Define `CMDLINE_USE_TL_EXPECTED` before including `cmdline.h`
 to force the TartanLlama expected polyfill, or let cmdline use it
-automatically when `<expected>` is unavailable. The polyfill header should be
-available as `expected.hpp` or `tl/expected.hpp` next to `cmdline.h`.
+automatically when `<expected>` is unavailable. The polyfill header is looked
+for as `tl/expected.hpp` next to `cmdline.h`, then as `<tl/expected.hpp>` on
+the include path, then as `expected.hpp` next to `cmdline.h`. Prefer one of
+the `tl/` locations: the bare name is checked last so that an unrelated
+`expected.hpp` sitting beside `cmdline.h` cannot shadow a real polyfill.
 
 ```cpp
 auto cmdline = cmd::try_parse_cmdline<R"(
