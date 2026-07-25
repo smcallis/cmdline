@@ -431,6 +431,16 @@ constexpr size_t utf8_floor(std::string_view text, size_t limit) {
     return limit;
 }
 
+// Returns the smallest byte offset at or after `limit` that begins a UTF-8
+// sequence. Replacing a run of text needs this rather than utf8_floor, because
+// flooring can round down to zero and turn a replacement into an insertion.
+constexpr size_t utf8_ceil(std::string_view text, size_t limit) {
+    while (limit < text.size() && !is_utf8_boundary(text, limit)) {
+        ++limit;
+    }
+    return limit < text.size() ? limit : text.size();
+}
+
 // Returns the trailing component of a program path, ignoring any trailing
 // separators. Generated usage and runtime diagnostics both name the program
 // this way, so a long invocation path never crowds the output.

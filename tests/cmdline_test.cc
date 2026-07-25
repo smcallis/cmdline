@@ -1502,6 +1502,30 @@ TEST(CmdlineTest, TrimmedContextHoldsItsInvariantsAcrossAlignments) {
     }
 }
 
+TEST(CmdlineTest, TrimmedContextKeepsTheCaretOnItsToken) {
+    // Twenty four-byte characters push the window edge into the middle of a
+    // sequence, which is the alignment that turned the leading ellipsis into an
+    // insertion rather than a replacement.
+    std::string wide;
+    for (int index = 0; index < 20; ++index) {
+        wide += "\U0001F680";
+    }
+
+    const char* argv[] = {"prog", wide.c_str(), "bad", "tail"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    CmdlineContext context = make_cmdline_context(error, 4, argv);
+
+    EXPECT_LE(context.line.size(), kContextSize);
+    ASSERT_LT(context.column, context.line.size());
+    EXPECT_EQ(context.line.compare(context.column, 3, "bad"), 0)
+        << "line=" << context.line << " column=" << context.column;
+}
+
 TEST(CmdlineTest, DisplayWidthIsBoundedByLength) {
     // Width is summed per code point, so no input can report more than two
     // columns per byte however malformed it is.

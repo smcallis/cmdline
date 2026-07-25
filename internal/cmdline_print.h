@@ -127,12 +127,23 @@ inline CmdlineContext trim_cmdline_context(CmdlineContext context) {
 
     context.column -= begin;
     context.line = context.line.substr(begin, end - begin);
+
+    // Each ellipsis covers whole characters and is rounded up so it always
+    // replaces at least the three bytes it costs. Rounding down would let a
+    // wide character turn the replacement into an insertion, growing the line
+    // past its budget and sliding the caret off the character it names.
+    constexpr size_t kEllipsis = 3;
     if (begin != 0) {
-        context.line.replace(0, utf8_floor(context.line, 3), "...");
+        const size_t head = utf8_ceil(context.line, kEllipsis);
+        context.line.replace(0, head, "...");
+        context.column = context.column > head
+                             ? context.column - head + kEllipsis
+                             : kEllipsis;
     }
 
-    if (end < original_size) {
-        size_t tail = utf8_floor(context.line, context.line.size() - 3);
+    if (end < original_size && context.line.size() > kEllipsis) {
+        const size_t tail =
+            utf8_floor(context.line, context.line.size() - kEllipsis);
         context.line.replace(tail, context.line.size() - tail, "...");
     }
 
