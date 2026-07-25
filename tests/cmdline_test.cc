@@ -1237,6 +1237,95 @@ TEST(CmdlineTest, RejectsExtraPositionalArguments) {
     EXPECT_EQ(parsed.error().location.argument_index, 2);
 }
 
+// Returns the caret indent of a rendered diagnostic, which is what a reader
+// actually sees line up under the offending token.
+size_t caret_indent(std::string_view error) {
+    size_t caret = error.find("^--");
+    if (caret == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    size_t line = error.rfind('\n', caret);
+    return caret - (line + 1);
+}
+
+TEST(CmdlineTest, CaretAlignsUnderMultiByteText) {
+    const char* argv[] = {"prog", "éééé", "bad"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    std::string rendered =
+        format_cmdline_error(error, 3, argv, default_syntax_faces(), false);
+
+    // "prog éééé " is ten columns even though it is fourteen bytes.
+    EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 10);
+}
+
+TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
+    const char* argv[] = {"prog", "日本語", "bad"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    std::string rendered =
+        format_cmdline_error(error, 3, argv, default_syntax_faces(), false);
+
+    // Each ideograph occupies two terminal columns, so "prog 日本語 " is
+    // twelve.
+    EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 12);
+}
+
+TEST(CmdlineTest, ControlCharactersInTokensAreEscaped) {
+    const char* tab_argv[] = {"prog", "a\tb", "bad"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    CmdlineContext tab = make_cmdline_context(error, 3, tab_argv);
+    EXPECT_EQ(tab.line, "prog 'a\\tb' bad");
+    EXPECT_EQ(tab.line.find('\t'), std::string::npos);
+
+    const char* newline_argv[] = {"prog", "x\ny", "bad"};
+
+    CmdlineContext newline = make_cmdline_context(error, 3, newline_argv);
+    EXPECT_EQ(newline.line, "prog 'x\\ny' bad");
+    EXPECT_EQ(newline.line.find('\n'), std::string::npos);
+}
+
+TEST(CmdlineTest, TrimmedContextStaysValidUtf8) {
+    std::string wide;
+    for (int index = 0; index < 60; ++index) {
+        wide += "é";
+    }
+
+    const char* argv[] = {"prog", wide.c_str(), "bad"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    CmdlineContext context = make_cmdline_context(error, 3, argv);
+
+    ASSERT_NE(context.line.find("..."), std::string::npos);
+    for (size_t offset = 0; offset < context.line.size();) {
+        size_t length = utf8_sequence_length(
+            static_cast<unsigned char>(context.line[offset]));
+        ASSERT_LE(offset + length, context.line.size());
+        for (size_t index = 1; index < length; ++index) {
+            EXPECT_FALSE(is_utf8_boundary(context.line, offset + index));
+        }
+        offset += length;
+    }
+}
+
 TEST(CmdlineTest, RuntimeErrorContextIsTrimmedAroundBadArgument) {
     std::string left(70, 'a');
     std::string right(70, 'b');

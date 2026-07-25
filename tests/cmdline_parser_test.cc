@@ -56,6 +56,15 @@ static_assert(kSpec.opts[8].value_type == ValueType::kString);
 static_assert(kSpec.opts[8].required);
 static_assert(kSpec.opts[9].counting);
 
+static_assert(display_width("plain") == 5);
+static_assert(display_width("éééé") == 4);
+static_assert(display_width("日本語") == 6);
+static_assert(display_width("é") == 1);
+static_assert(display_width("") == 0);
+static_assert(utf8_floor("éééé", 3) == 2);
+static_assert(utf8_floor("éééé", 4) == 4);
+static_assert(utf8_floor("abc", 2) == 2);
+
 static_assert(program_basename("sync") == "sync");
 static_assert(program_basename("./build/sync") == "sync");
 static_assert(program_basename(R"(C:\tools\sync.exe)") == "sync.exe");

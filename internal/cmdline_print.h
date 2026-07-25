@@ -54,6 +54,22 @@ struct QuotedArgvToken {
     size_t offset = 0;
 };
 
+// Returns a printable spelling for one control character. A literal tab or
+// newline would shift or break the context line, so each is shown as the escape
+// a reader would have typed.
+inline std::string escape_control_char(char ch) {
+    switch (ch) {
+        case '\t': return "\\t";
+        case '\n': return "\\n";
+        case '\r': return "\\r";
+        default:   break;
+    }
+
+    constexpr std::string_view kDigits = "0123456789abcdef";
+    const unsigned char byte           = static_cast<unsigned char>(ch);
+    return std::string("\\x") + kDigits[byte >> 4] + kDigits[byte & 0x0F];
+}
+
 // Takes one argv token plus an offset in the original token and returns the
 // printable token text plus the corresponding offset in that printed text.
 // Tokens with spaces, tabs, quotes, or empty text are shell-quoted, and
@@ -74,6 +90,8 @@ inline QuotedArgvToken quote_cmdline_token(
 
         if (token[i] == '\'') {
             result.text += "'\\''";
+        } else if (is_control_char(token[i])) {
+            result.text += detail::escape_control_char(token[i]);
         } else {
             result.text.push_back(token[i]);
         }
@@ -106,19 +124,27 @@ inline CmdlineContext trim_cmdline_context(CmdlineContext context) {
         begin = context.line.size() - kContextSize;
     }
 
+    // Both edges snap to character boundaries so a trimmed window never emits
+    // half of a multi-byte sequence.
+    begin      = utf8_floor(context.line, begin);
+    size_t end = utf8_floor(context.line, begin + kContextSize);
+
     context.column -= begin;
-    context.line = context.line.substr(begin, kContextSize);
+    context.line = context.line.substr(begin, end - begin);
     if (begin != 0) {
-        context.line.replace(0, 3, "...");
+        context.line.replace(0, utf8_floor(context.line, 3), "...");
     }
 
-    if (begin + kContextSize < original_size) {
-        context.line.replace(context.line.size() - 3, 3, "...");
+    if (end < original_size) {
+        size_t tail = utf8_floor(context.line, context.line.size() - 3);
+        context.line.replace(tail, context.line.size() - tail, "...");
     }
 
     if (!context.line.empty() && context.column >= context.line.size()) {
         context.column = context.line.size() - 1;
     }
+
+    context.column = utf8_floor(context.line, context.column);
     return context;
 }
 
@@ -279,8 +305,12 @@ inline void append_cmdline_context(
     output += styled(find_face(faces, context_face), context.line, color);
     output += "\n";
 
+    // context.column is a byte offset, but the pad below is terminal columns,
+    // so the prefix has to be measured rather than counted.
     append_diagnostic_prefix(output, faces, color);
-    output.append(context.column, ' ');
+    output.append(
+        display_width(std::string_view(context.line).substr(0, context.column)),
+        ' ');
     output += styled(find_face(faces, caret_face), "^-- ", color);
 }
 

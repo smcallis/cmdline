@@ -121,6 +121,13 @@ inline constexpr bool short_block_has_help(std::string_view token) {
     return false;
 }
 
+// Returns true when a character would move the terminal cursor instead of
+// filling one column, which breaks caret alignment if shown literally.
+inline constexpr bool is_control_char(char ch) {
+    const unsigned char byte = static_cast<unsigned char>(ch);
+    return byte < 0x20 || byte == 0x7F;
+}
+
 // Returns true when an argv token should be quoted in diagnostics.
 inline constexpr bool needs_cmdline_quote(std::string_view token) {
     if (token.empty()) {
@@ -128,7 +135,7 @@ inline constexpr bool needs_cmdline_quote(std::string_view token) {
     }
 
     for (char ch : token) {
-        if (ch == '\'' || is_horizontal_space(ch)) {
+        if (ch == '\'' || is_horizontal_space(ch) || is_control_char(ch)) {
             return true;
         }
     }

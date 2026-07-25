@@ -310,6 +310,117 @@ constexpr TextRange TextRange::trimmed(std::string_view source) const {
     return TextRange::From(source, trim(view(source)));
 }
 
+// Returns the byte length of the UTF-8 sequence starting at `byte`. A byte that
+// cannot start a sequence reports length one so malformed input still advances.
+constexpr size_t utf8_sequence_length(unsigned char byte) {
+    if (byte < 0x80) {
+        return 1;
+    }
+
+    if ((byte & 0xE0) == 0xC0) {
+        return 2;
+    }
+
+    if ((byte & 0xF0) == 0xE0) {
+        return 3;
+    }
+
+    if ((byte & 0xF8) == 0xF0) {
+        return 4;
+    }
+    return 1;
+}
+
+// Returns whether a byte offset begins a UTF-8 sequence. Continuation bytes
+// match 10xxxxxx, so trimming can snap to a boundary instead of splitting a
+// character into meaningless bytes.
+constexpr bool is_utf8_boundary(std::string_view text, size_t offset) {
+    if (offset == 0 || offset >= text.size()) {
+        return true;
+    }
+    return (static_cast<unsigned char>(text[offset]) & 0xC0) != 0x80;
+}
+
+// Decodes the UTF-8 sequence at `offset` and advances past it. Malformed bytes
+// decode to their own value so no input can stall the caller.
+constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
+    const unsigned char lead = static_cast<unsigned char>(text[offset]);
+    const size_t length      = utf8_sequence_length(lead);
+    if (length == 1 || offset + length > text.size()) {
+        ++offset;
+        return lead;
+    }
+
+    constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
+    char32_t code                        = lead & kLeadMask[length];
+    for (size_t index = 1; index < length; ++index) {
+        code = (code << 6) |
+               (static_cast<unsigned char>(text[offset + index]) & 0x3F);
+    }
+
+    offset += length;
+    return code;
+}
+
+// Returns how many terminal columns one code point occupies. Combining marks
+// and zero-width joiners take none, East Asian wide ranges and emoji take two,
+// and everything else takes one. This covers the scripts a command line
+// realistically carries rather than the whole Unicode width table.
+constexpr size_t code_point_width(char32_t code) {
+    // Combining diacritics, variation selectors, and the zero-width joiner.
+    if ((code >= 0x0300 && code <= 0x036F) ||
+        (code >= 0x1AB0 && code <= 0x1AFF) ||
+        (code >= 0x20D0 && code <= 0x20FF) || code == 0x200B ||
+        code == 0x200D || (code >= 0xFE00 && code <= 0xFE0F) ||
+        (code >= 0xFE20 && code <= 0xFE2F)) {
+        return 0;
+    }
+
+    // Hangul, CJK, fullwidth forms, and the common emoji planes.
+    if ((code >= 0x1100 && code <= 0x115F) ||
+        (code >= 0x2E80 && code <= 0x303E) ||
+        (code >= 0x3041 && code <= 0x33FF) ||
+        (code >= 0x3400 && code <= 0x4DBF) ||
+        (code >= 0x4E00 && code <= 0x9FFF) ||
+        (code >= 0xA000 && code <= 0xA4CF) ||
+        (code >= 0xAC00 && code <= 0xD7A3) ||
+        (code >= 0xF900 && code <= 0xFAFF) ||
+        (code >= 0xFE30 && code <= 0xFE6F) ||
+        (code >= 0xFF00 && code <= 0xFF60) ||
+        (code >= 0xFFE0 && code <= 0xFFE6) ||
+        (code >= 0x1F300 && code <= 0x1F64F) ||
+        (code >= 0x1F900 && code <= 0x1F9FF) ||
+        (code >= 0x20000 && code <= 0x3FFFD)) {
+        return 2;
+    }
+    return 1;
+}
+
+// Returns how many terminal columns a UTF-8 string occupies. Diagnostics pad
+// the caret line with spaces, which are columns rather than bytes, so any
+// alignment math has to go through this instead of size().
+constexpr size_t display_width(std::string_view text) {
+    size_t width  = 0;
+    size_t offset = 0;
+    while (offset < text.size()) {
+        width += code_point_width(decode_utf8(text, offset));
+    }
+    return width;
+}
+
+// Returns the largest byte offset at or before `limit` that begins a UTF-8
+// sequence, so slicing never leaves a dangling continuation byte.
+constexpr size_t utf8_floor(std::string_view text, size_t limit) {
+    if (limit >= text.size()) {
+        return text.size();
+    }
+
+    while (limit > 0 && !is_utf8_boundary(text, limit)) {
+        --limit;
+    }
+    return limit;
+}
+
 // Returns the trailing component of a program path, ignoring any trailing
 // separators. Generated usage and runtime diagnostics both name the program
 // this way, so a long invocation path never crowds the output.
