@@ -154,7 +154,11 @@ namespace cmd {
 //     Description text is the trimmed text after the option grammar and before
 //     any tags. Use `\[` or `\]` to include literal brackets in descriptions.
 //     Tags must come after the end of the description, and are specified as
-//     separate `[]` delimited blocks:
+//     separate `[]` delimited blocks. The description is optional, so a tag may
+//     follow the declaration with no space. Anything else glued to the end of a
+//     declaration is rejected, because a typo such as a missing `=` would
+//     otherwise be absorbed into the description and change what the option
+//     means:
 //
 //       `[default: value]`  Default value
 //       `[env: NAME]`       Environment variable fallback

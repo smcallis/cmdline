@@ -225,7 +225,7 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnOptionDeclaration) {
     EXPECT_FALSE(missing_equals.has_value());
     EXPECT_EQ(
         missing_equals.error().error_message(),
-        "description must be separated by a space");
+        "unexpected text after declaration");
 
     constexpr auto bad_marker = parse_and_check_spec<R"(
         _Options
@@ -246,6 +246,28 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnOptionDeclaration) {
     EXPECT_FALSE(after_repeat.has_value());
 }
 
+TEST(CmdlineParserTest, AcceptsTagsGluedToAnOptionDeclaration) {
+    // The description between a declaration and its tags is optional, so a tag
+    // may follow immediately. Only text that is not a tag is a mistake.
+    constexpr auto required = parse_and_check_spec<R"(
+        _Options
+          --tag=<name>+[required]
+    )">();
+    EXPECT_TRUE(required.has_value());
+
+    constexpr auto env = parse_and_check_spec<R"(
+        _Options
+          --config=<path>[env: CFG]
+    )">();
+    EXPECT_TRUE(env.has_value());
+
+    constexpr auto after_choices = parse_and_check_spec<R"(
+        _Options
+          --mode=[a|b][hidden]
+    )">();
+    EXPECT_TRUE(after_choices.has_value());
+}
+
 TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {
     constexpr auto bad = parse_and_check_spec<R"(
         _Arguments
@@ -253,9 +275,7 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {
     )">();
 
     EXPECT_FALSE(bad.has_value());
-    EXPECT_EQ(
-        bad.error().error_message(),
-        "description must be separated by a space");
+    EXPECT_EQ(bad.error().error_message(), "unexpected text after declaration");
 }
 
 TEST(CmdlineParserTest, KeepsAcceptingWellFormedDeclarations) {

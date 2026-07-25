@@ -260,6 +260,11 @@ Supported tags:
 - `[required]` requires argv, environment, or a default value.
 - `[hidden]` omits the option from generated usage.
 
+The description is optional, so `--tag=<name>+[required]` with no space is
+accepted. Anything else attached to the end of a declaration is a spec error:
+a typo such as a missing `=` in `--config<path>` would otherwise be read as a
+switch named `--config` with `path>` as its description.
+
 Environment variables use POSIX-style names: an ASCII letter or `_`, followed
 by letters, digits, or `_`. Defaults containing horizontal whitespace must be
 double-quoted. Use `\"` for a literal quote and `\\` for a literal backslash in

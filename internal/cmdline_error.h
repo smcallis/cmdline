@@ -173,7 +173,7 @@ struct ParseError {
           case kRequiredRequiresValue:   return "required tag requires a value-taking option";
           case kReservedOptionName:      return "reserved option name";
           case kTextAfterOptionTag:      return "option tags must come after description";
-          case kTextAfterDeclaration:    return "description must be separated by a space";
+          case kTextAfterDeclaration:    return "unexpected text after declaration";
           case kTooManyArguments:        return "too many arguments";
           case kTooManyLines:            return "too many lines";
           case kTooManyOptions:          return "too many options";

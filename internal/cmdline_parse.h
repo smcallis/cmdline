@@ -981,10 +981,11 @@ constexpr ParseResult<OptSpec> parse_opt_line(
 
     // Rejects text glued to the end of the declaration. Without this a typo
     // such as a missing '=' is absorbed into the description, which silently
-    // changes what the option means.
+    // changes what the option means. A tag may still follow immediately, since
+    // the description between them is optional.
     const auto expect_description_space = [&]() -> ParseStatus {
         char next = cursor.peek();
-        if (next != '\0' && !is_horizontal_space(next)) {
+        if (next != '\0' && next != '[' && !is_horizontal_space(next)) {
             return Unexpected(cursor.error(ParseError::kTextAfterDeclaration));
         }
         return {};
