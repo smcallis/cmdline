@@ -55,6 +55,7 @@ template <size_t N>
 struct StaticString {
     std::array<char, N> value{};
     size_t length{};
+    bool overflowed{};
 
     constexpr StaticString() = default;
 
@@ -65,10 +66,15 @@ struct StaticString {
         }
     }
 
+    // Appends one character, recording any overflow instead of only dropping
+    // it. Callers size these buffers from a bound, so a silent drop would
+    // truncate a diagnostic mid-word with nothing to notice it by.
     constexpr void append(char ch) {
         if (length < N) {
             value[length++] = ch;
+            return;
         }
+        overflowed = true;
     }
 
     constexpr void append(std::string_view text) {

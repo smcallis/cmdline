@@ -56,6 +56,24 @@ static_assert(kSpec.opts[8].value_type == ValueType::kString);
 static_assert(kSpec.opts[8].required);
 static_assert(kSpec.opts[9].counting);
 
+// The longest message is what the diagnostic buffer bound is derived from, so
+// pin that the scan actually finds it.
+static_assert(
+    ParseError::longest_message() ==
+    ParseError::error_message(ParseError::kInvalidEnvName).size());
+
+// The condition is spelled out because cmdline_error.h undefines its own
+// CMDLINE_HAS_STATIC_ASSERT_MESSAGE rather than leaking it to includers.
+#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
+    __cpp_static_assert >= 202306L
+// The worst case pairs the longest message with a spec line wide enough to push
+// the caret far to the right. An undersized buffer truncates it mid-word.
+static_assert(!make_static_assert_message<
+                   FixedString("\n--config=  Config [env: 9bad]\n"), 1, 25,
+                   ParseError::kInvalidEnvName>()
+                   .overflowed);
+#endif
+
 static_assert(display_width("plain") == 5);
 static_assert(display_width("éééé") == 4);
 static_assert(display_width("日本語") == 6);

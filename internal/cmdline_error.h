@@ -190,6 +190,21 @@ struct ParseError {
     constexpr std::string_view error_message() const {
         return error_message(type);
     }
+
+    // Names the final enumerator so message sizing can scan every type. Adding
+    // a type after this one requires updating it.
+    static constexpr Type kLastType = kVariadicArgNotLast;
+
+    // Returns the longest message any type can produce. Diagnostic buffers are
+    // sized from this so a wordy message cannot truncate the text around it.
+    static constexpr size_t longest_message() {
+        size_t longest = 0;
+        for (size_t type = 0; type <= static_cast<size_t>(kLastType); ++type) {
+            const size_t size = error_message(static_cast<Type>(type)).size();
+            longest           = size > longest ? size : longest;
+        }
+        return longest;
+    }
 };
 
 // Carries a value parser failure message. The text is owned rather than viewed
@@ -421,7 +436,13 @@ consteval auto make_static_assert_message_from_source() {
     constexpr auto context =
         source_line_context(kLine, count_lines(source), kContextLineCount);
 
-    StaticString<source.size() * 2 + 256> message{
+    // The spec text is counted twice because context lines are echoed and the
+    // caret is padded across the widest one, and the error message twice
+    // because it heads the diagnostic and repeats after the caret.
+    constexpr size_t kCapacity =
+        source.size() * 2 + 2 * ParseError::longest_message() + 128;
+
+    StaticString<kCapacity> message{
         "\nInvalid command-line specification:\n"  //
     };
 
