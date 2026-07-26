@@ -524,7 +524,6 @@ class Invocation {
         PosArg arg;
         arg.name         = to_string(spec.name);
         arg.type_name    = std::string(Type::name);
-        arg.value_label  = arg.name;
         arg.face_name    = std::string(Spec::raw.arg_face_name(kIndex));
         arg.description  = to_description(spec.description);
         arg.accepts_many = spec.variadic;

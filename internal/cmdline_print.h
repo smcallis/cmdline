@@ -564,7 +564,7 @@ struct UsageWriter {
     std::string arg_usage_token(const PosArg& arg) const {
         std::string token;
         token += style("cmdline-arg-bracket", "<");
-        token += style(arg.face_name, arg.usage_label());
+        token += style(arg.face_name, arg.name);
         token += style("cmdline-arg-bracket", ">");
 
         char marker = arg.marker();

@@ -24,13 +24,12 @@ namespace cmd::internal {
 // `type_name` and `face_name` look alike and are not. The first is the C++ type
 // resolved for this argument, which callers read through args() and nothing in
 // the library displays. The second is what usage styles and prints: the written
-// `:type` when there is one, the argument's own name otherwise. They match for a
-// typed argument and differ for an untyped one, whose type is a string while its
-// name carries the face.
+// `:type` when there is one, the argument's own name otherwise. They match for
+// a typed argument and differ for an untyped one, whose type is a string while
+// its name carries the face.
 struct PosArg {
     std::string name;
     std::string type_name{kDefaultTypeName};
-    std::string value_label;
     std::string face_name{kDefaultTypeName};
     std::string description;
     bool accepts_many = false;
@@ -48,19 +47,11 @@ struct PosArg {
         return '\0';
     }
 
-    // Returns the display label used in generated usage text.
-    std::string_view usage_label() const {
-        if (!value_label.empty()) {
-            return value_label;
-        }
-        return name;
-    }
-
     // Returns the display width of the positional usage token. Widths feed
-    // column alignment, so labels are measured in terminal columns rather than
-    // bytes and a non-ASCII label still lines up.
+    // column alignment, so a name is measured in terminal columns rather than
+    // bytes and a non-ASCII one lines up with the rest.
     size_t usage_width() const {
-        return display_width(usage_label()) + 2 + (marker() != '\0');
+        return display_width(name) + 2 + (marker() != '\0');
     }
 };
 
