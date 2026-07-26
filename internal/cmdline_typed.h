@@ -329,19 +329,15 @@ struct TypedSpecImpl {
         SwitchData<kIndex>             //
         >;
 
-    // Allows staged tuple construction without default-constructing values.
-    template <typename Value>
-    using DataSlot = std::optional<Value>;
-
     // Builds the positional argument data tuple type.
     template <size_t... Index>
     static auto arg_data_tuple(std::index_sequence<Index...>)
-        -> std::tuple<DataSlot<ArgData<Index>>...>;
+        -> std::tuple<ArgData<Index>...>;
 
     // Builds the option data tuple type.
     template <size_t... Index>
     static auto opt_data_tuple(std::index_sequence<Index...>)
-        -> std::tuple<DataSlot<OptData<Index>>...>;
+        -> std::tuple<OptData<Index>...>;
 
     // Data tuple used by Cmdline after parsing positional arguments.
     using ArgDataTuple =

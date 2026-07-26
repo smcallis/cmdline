@@ -76,6 +76,32 @@ struct OverrideStringType {
 };
 
 // Custom type whose parser can be used for compile-time default parsing.
+// Custom type with no default constructor. The type contract asks for `type`,
+// `name`, and `parse`, so a type built only from a parsed value has to work.
+struct StrictPortType {
+    int value;
+
+    explicit StrictPortType(int port) : value(port) {}
+
+    using type = StrictPortType;
+
+    static constexpr std::string_view name = "strict-port";
+
+    // Parses one of the two ports this type accepts.
+    static Expected<type, TypeConversionError> parse(std::string_view text) {
+        if (text == "80") {
+            return StrictPortType(80);
+        }
+
+        if (text == "443") {
+            return StrictPortType(443);
+        }
+        return Unexpected(TypeConversionError("not a known port"));
+    }
+};
+
+static_assert(!std::is_default_constructible_v<StrictPortType>);
+
 struct PortType {
     using type = int;
 
@@ -2705,6 +2731,48 @@ TEST(CmdlineTest, PositionalTypesComeOnlyFromAnExplicitType) {
     EXPECT_EQ(face_of("int"), "int");
     EXPECT_EQ(face_of("n"), "int");
     EXPECT_EQ(face_of("string"), "string");
+}
+
+TEST(CmdlineTest, ValueTypesNeedNoDefaultConstructor) {
+    // Values are stored as one optional per tuple rather than one per element,
+    // so nothing along the way has to construct a value out of nothing.
+    constexpr char kStrictSpec[] = R"(
+        _Arguments
+          <listen:strict-port>   A port.
+
+        _Options
+          --peer=<strict-port>   Another port.
+          --extra=<strict-port>+ Ports kept in a vector.
+    )";
+
+    const char* argv[] = {
+        "tool", "80", "--peer=443", "--extra=80", "--extra=443"};
+
+    auto parsed =
+        try_parse_cmdline<kStrictSpec, TypeList<StrictPortType>>(5, argv);
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    EXPECT_EQ(parsed->arg<"listen">().value, 80);
+    ASSERT_TRUE(parsed->opt<"--peer">().has_value());
+    EXPECT_EQ(parsed->opt<"--peer">()->value, 443);
+    ASSERT_EQ(parsed->opt<"--extra">().size(), 2u);
+    EXPECT_EQ(parsed->opt<"--extra">()[1].value, 443);
+
+    // A rejected value still reports through the same path.
+    const char* bad_argv[] = {"tool", "22"};
+    auto rejected =
+        try_parse_cmdline<kStrictSpec, TypeList<StrictPortType>>(2, bad_argv);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(
+        cmdline_error_message(rejected.error()),
+        "'22' is not a valid strict-port for listen: not a known port");
+
+    // Help skips conversion entirely, which such a type must also survive.
+    const char* help_argv[] = {"tool", "--help"};
+    auto helped =
+        try_parse_cmdline<kStrictSpec, TypeList<StrictPortType>>(2, help_argv);
+    ASSERT_TRUE(helped) << cmdline_error_message(helped.error());
+    EXPECT_TRUE(helped->help_requested());
 }
 
 TEST(CmdlineTest, RegisteredTypeNamesDoNotLeakIntoPositionalNames) {

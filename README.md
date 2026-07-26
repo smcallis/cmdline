@@ -365,7 +365,9 @@ string unless a `<type>` placeholder says otherwise. Styling is chosen by the
 `:type` when there is one and by the name otherwise, so `<n:int>` styles as an
 `int` while `<output>` styles as an `output` and holds a string.
 
-A custom type is a struct or class with this contract:
+A custom type is a struct or class with this contract. These three members are
+the whole contract: a value is only ever built by its own `parse`, so the type
+needs no default constructor.
 
 ```cpp
 struct PortType {

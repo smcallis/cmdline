@@ -236,7 +236,9 @@ namespace cmd {
 //     }
 //
 //   This is done to prevent improperly formed arguments from inhibiting
-//   printing of the usage string.
+//   printing of the usage string. A help request converts no values, so an
+//   accessor read past that point returns a default-constructed value, or
+//   aborts for a type that has no default constructor.
 //
 //   Positional arguments are accessed by bare name with `arg<"name">()`.
 //   Options and switches are accessed by their command-line spelling with
@@ -310,6 +312,8 @@ namespace cmd {
 //   `arg<"name">()` or `opt<"--option">()`. `parse` converts raw command-line
 //   text, default text, or environment text into that C++ type. Returning
 //   `cmd::Unexpected(cmd::TypeConversionError{"..."})` reports a parse failure.
+//   Those three members are the whole contract: a value type is only ever built
+//   by its own `parse`, so it needs no default constructor.
 //
 //   Types are passed through one or more `TypeList`s:
 //

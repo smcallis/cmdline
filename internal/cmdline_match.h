@@ -225,9 +225,6 @@ class Invocation {
     template <size_t kIndex>
     using OptData = typename Spec::template OptData<kIndex>;
 
-    template <typename Value>
-    using DataSlot = typename Spec::template DataSlot<Value>;
-
     // Builds a command line whose only parsed state is help requested, without
     // looking at argv beyond its program name. Tests use it to inspect the
     // runtime model a spec produces without having to satisfy that spec.
@@ -1069,9 +1066,11 @@ class Invocation {
     // tokens instead of at the tokens of whatever it was copied from.
     size_t _cursor = 1;
 
-    // Typed accessor storage filled after raw matching succeeds.
-    ArgDataTuple _arg_data;
-    OptDataTuple _opt_data;
+    // Typed accessor storage, present once raw matching and conversion succeed.
+    // One optional holds each whole tuple rather than one per element, so a
+    // value type needs no default constructor to be stored here.
+    std::optional<ArgDataTuple> _arg_data;
+    std::optional<OptDataTuple> _opt_data;
 
     // Cursor state used only while process() is walking argv.
     size_t _arg_index     = 0;
@@ -1082,15 +1081,36 @@ class Invocation {
     int _argc = 0;
 };
 
-// Returns a filled slot value, or an inert fallback for help-only results.
-template <typename T>
-const T& value_or_empty(const std::optional<T>& slot) {
-    if (slot) {
-        return *slot;
+// Reports reading a typed value from a command line that has none, and does not
+// return. Conversion is skipped for a help request, so an accessor read while
+// help_requested() holds is a program error rather than a value.
+[[noreturn]] inline void read_without_values() {
+    std::fputs(
+        "cmdline: read a typed value from a command line that requested help\n",
+        stderr);
+    std::abort();
+}
+
+// Returns one converted value out of a data tuple.
+//
+// A help request converts nothing, so there is no value to return. A type that
+// can be default-constructed yields one, which is the same inert answer such an
+// accessor has always given. A type that cannot has no such answer available,
+// and reporting that beats returning something invented.
+template <size_t kIndex, typename Tuple>
+const std::tuple_element_t<kIndex, Tuple>& value_at(
+    const std::optional<Tuple>& values) {
+    using Value = std::tuple_element_t<kIndex, Tuple>;
+    if (values) {
+        return std::get<kIndex>(*values);
     }
 
-    static const T empty{};
-    return empty;
+    if constexpr (std::is_default_constructible_v<Value>) {
+        static const Value empty{};
+        return empty;
+    } else {
+        read_without_values();
+    }
 }
 
 // Builds a runtime typed-parse error for one parsed value.
@@ -1366,8 +1386,7 @@ Invocation<Spec>::parse_arg_data_all(Values&&... values) const {
         }
 
         return this->template parse_arg_data_all<kIndex + 1>(
-            std::forward<Values>(values)...,
-            DataSlot<ArgData<kIndex>>(std::move(*parsed)));
+            std::forward<Values>(values)..., std::move(*parsed));
     }
 }
 
@@ -1387,8 +1406,7 @@ Invocation<Spec>::parse_opt_data_all(Values&&... values) {
         }
 
         return this->template parse_opt_data_all<kIndex + 1>(
-            std::forward<Values>(values)...,
-            DataSlot<OptData<kIndex>>(std::move(*parsed)));
+            std::forward<Values>(values)..., std::move(*parsed));
     }
 }
 
@@ -1401,7 +1419,7 @@ decltype(auto) Invocation<Spec>::arg() const {
         fail_accessor<AccessorErrorKind::kArgument, kName>();
         return (_raw.help_requested);
     } else {
-        return (value_or_empty(std::get<index>(_arg_data)));
+        return (value_at<index>(_arg_data));
     }
 }
 
@@ -1417,7 +1435,7 @@ decltype(auto) Invocation<Spec>::opt() const {
             fail_accessor<AccessorErrorKind::kOption, kName>();
             return (_raw.help_requested);
         } else {
-            return (value_or_empty(std::get<index>(_opt_data)));
+            return (value_at<index>(_opt_data));
         }
     }
 }
