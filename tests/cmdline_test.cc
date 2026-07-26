@@ -1665,6 +1665,38 @@ TEST(CmdlineTest, RuntimeErrorContextKeepsEndOfLineCaretVisible) {
     EXPECT_NE(context.line.find("..."), std::string::npos);
 }
 
+TEST(CmdlineTest, FallbackWarningsShowTheValueTheUserActuallySet) {
+    // A repeat-all option splits its environment value on commas, but the
+    // warning has to quote the whole variable. A single piece is a line nobody
+    // ever set, and it hides where in the real value the trouble is.
+    SavedEnv saved("CMDLINE_SPLIT_TAGS");
+    setenv("CMDLINE_SPLIT_TAGS", "1,two,3", 1);
+
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=<int>+  Tags. [env: CMDLINE_SPLIT_TAGS]
+    )">(1, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    ASSERT_EQ(parsed->warnings().size(), 1u);
+
+    std::string warning = format_cmdline_warning(
+        parsed->warnings()[0], default_syntax_faces(), false);
+
+    EXPECT_NE(warning.find("CMDLINE_SPLIT_TAGS=1,two,3"), std::string::npos)
+        << warning;
+    EXPECT_EQ(warning.find("CMDLINE_SPLIT_TAGS=two"), std::string::npos)
+        << warning;
+
+    // The caret names the offending piece inside the real value. "1," precedes
+    // it, so it sits two columns past where the value starts.
+    EXPECT_EQ(
+        parsed->warnings()[0].location.source_column,
+        std::string("CMDLINE_SPLIT_TAGS=").size() + 2);
+}
+
 TEST(CmdlineTest, ChoiceErrorsStopBeforeMissingPositionals) {
     const char* argv[] = {"publish", "project", "--channel", "bad"};
 

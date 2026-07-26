@@ -78,12 +78,6 @@ inline std::vector<std::string> fallback_values(
     return {std::string(text)};
 }
 
-// Returns whether a value was supplied on the command line rather than coming
-// from an environment variable or a default.
-inline bool is_command_line_value(ValueOrigin origin) {
-    return origin == ValueOrigin::kArgv;
-}
-
 // Holds one argv token together with the position it occupied.
 //
 // The position is carried rather than inferred, because a null entry is dropped
@@ -194,11 +188,10 @@ struct RawValue {
 // unconverted until materialize() so structural matching and type parsing stay
 // separate.
 struct RawArg {
-    std::vector<std::string> values;
-    std::vector<ValueLocation> value_locations;
+    std::vector<RawValue> values;
 };
 
-// Stores raw strings and occurrence state for one option. `is_set` is the
+// Stores raw values and occurrence state for one option. `is_set` is the
 // effective option state after repeat policy is applied, while `specified`
 // tracks whether the command line mentioned the option even if an ignored
 // repeat value was not retained.
@@ -206,8 +199,7 @@ struct RawOpt {
     bool is_set    = false;
     bool specified = false;
     int count      = 0;
-    std::vector<std::string> values;
-    std::vector<ValueLocation> value_locations;
+    std::vector<RawValue> values;
 };
 
 // Stores the complete argv match result before typed materialization. This is
@@ -851,8 +843,7 @@ class Invocation {
         if (_arg_index >= args.size()) {
             if (!args.empty() && args.back().accepts_many) {
                 RawArg& raw = _raw.args.back();
-                raw.values.push_back(std::string(token));
-                raw.value_locations.push_back(argv_location());
+                raw.values.push_back({std::string(token), argv_location()});
                 return {};
             }
 
@@ -864,8 +855,7 @@ class Invocation {
 
         const PosArg& arg = args[_arg_index];
         RawArg& raw       = _raw.args[_arg_index];
-        raw.values.push_back(std::string(token));
-        raw.value_locations.push_back(argv_location());
+        raw.values.push_back({std::string(token), argv_location()});
         if (!arg.accepts_many) {
             ++_arg_index;
         }
@@ -903,9 +893,12 @@ class Invocation {
         return {};
     }
 
-    // Records one option value. Only retained values are type-checked later, so
-    // ignored first/last repeats can safely contain values invalid for the
-    // type.
+    // Records one option value from the command line. Fallback values never
+    // reach here; they are resolved during materialization, which is why
+    // `specified` can be set unconditionally.
+    //
+    // Only retained values are type-checked later, so ignored first/last
+    // repeats can safely contain values invalid for the type.
     Expected<void, CmdlineError> set_value(
         const Option& option, RawOpt& raw, std::string value,
         ValueLocation location) {
@@ -918,25 +911,19 @@ class Invocation {
         }
 
         if (option.repeat == RepeatPolicy::kFirst && raw.is_set) {
-            if (is_command_line_value(location.origin)) {
-                raw.specified = true;
-            }
-            ++raw.count;
+            raw.specified = true;
+            raw.count     = std::min(raw.count + 1, kMaxOccurrences);
             return {};
         }
 
         if (option.repeat == RepeatPolicy::kLast && raw.is_set) {
             raw.values.clear();
-            raw.value_locations.clear();
         }
 
-        raw.is_set = true;
-        if (is_command_line_value(location.origin)) {
-            raw.specified = true;
-        }
-        ++raw.count;
-        raw.values.push_back(std::move(value));
-        raw.value_locations.push_back(location);
+        raw.is_set    = true;
+        raw.specified = true;
+        raw.count     = std::min(raw.count + 1, kMaxOccurrences);
+        raw.values.push_back({std::move(value), std::move(location)});
         return {};
     }
 
@@ -947,14 +934,9 @@ class Invocation {
         for (size_t opt = 0; opt < _opts.size(); ++opt) {
             const Option& option = _opts[opt];
             const RawOpt& raw    = _raw.opts[opt];
-            for (size_t i = 0; i < raw.values.size(); ++i) {
-                ValueLocation location;
-                if (i < raw.value_locations.size()) {
-                    location = raw.value_locations[i];
-                }
-
+            for (const RawValue& value : raw.values) {
                 Expected<void, CmdlineError> choice =
-                    check_option_choice(option, raw.values[i], location);
+                    check_option_choice(option, value.text, value.location);
                 if (!choice) {
                     return Unexpected(choice.error());
                 }
@@ -1126,42 +1108,36 @@ inline CmdlineError make_typed_value_error(
     };
 }
 
-// Returns the recorded location for a raw positional value.
-inline ValueLocation arg_value_location(const RawArg& raw, size_t index) {
-    if (index < raw.value_locations.size()) {
-        return raw.value_locations[index];
-    }
-    return {};
-}
-
-// Stores borrowed option values and their source locations for typed parsing.
-struct OptionValueView {
-    std::span<const std::string> values;
-    std::span<const ValueLocation> locations;
-};
+// Borrows recorded values and their source locations for typed parsing.
+using OptionValueView = std::span<const RawValue>;
 
 // Owns fallback option values long enough to expose a borrowed value view.
 struct OwnedOptionValues {
-    std::vector<std::string> values;
-    std::vector<ValueLocation> locations;
+    std::vector<RawValue> values;
 
     // Returns a view over the owned fallback values.
-    OptionValueView view() const { return {values, locations}; }
+    OptionValueView view() const { return values; }
 };
 
-// Borrows already recorded option values for typed parsing.
-inline OptionValueView recorded_values(const RawOpt& raw) {
-    return {raw.values, raw.value_locations};
-}
-
 // Builds owned fallback values and source locations using one location policy.
+//
+// Splitting applies to the values alone. Every location names the whole string
+// the user actually set, with the caret moved onto the piece it came from,
+// because a diagnostic quoting "TAGS=two" for an environment holding
+// "TAGS=1,two,3" shows a line nobody ever wrote and hides where the trouble is.
 template <typename MakeLocation>
 inline OwnedOptionValues fallback_option_values(
     const Option& option, std::string_view text, MakeLocation location_for) {
     OwnedOptionValues raw;
+    const ValueLocation whole = location_for(text);
+
+    size_t offset = 0;
     for (const std::string& item : fallback_values(option, text)) {
-        raw.locations.push_back(location_for(item));
-        raw.values.push_back(item);
+        raw.values.push_back({item, whole.with_offset(offset)});
+
+        // Values were split on commas, so the next one starts past this one
+        // and the separator that ended it.
+        offset += item.size() + 1;
     }
     return raw;
 }
@@ -1169,8 +1145,8 @@ inline OwnedOptionValues fallback_option_values(
 // Builds default option values for typed parsing after an env fallback fails.
 inline OwnedOptionValues default_values(const Option& option) {
     return fallback_option_values(
-        option, option.default_value, [](std::string_view value) {
-            return ValueLocation::default_value(value);
+        option, option.default_value, [](std::string_view whole) {
+            return ValueLocation::default_value(whole);
         });
 }
 
@@ -1178,8 +1154,8 @@ inline OwnedOptionValues default_values(const Option& option) {
 inline OwnedOptionValues environment_values(
     const Option& option, std::string_view value) {
     return fallback_option_values(
-        option, value, [&option](std::string_view item) {
-            return ValueLocation::environment(option.env_name, item);
+        option, value, [&option](std::string_view whole) {
+            return ValueLocation::environment(option.env_name, whole);
         });
 }
 
@@ -1202,10 +1178,10 @@ Expected<std::vector<typename Type::type>, CmdlineError> parse_arg_values(
     const PosArg& arg, const RawArg& raw) {
     std::vector<typename Type::type> result;
     result.reserve(raw.values.size());
-    for (size_t i = 0; i < raw.values.size(); ++i) {
+    for (const RawValue& raw_value : raw.values) {
         Expected<typename Type::type, CmdlineError> value =
             parse_typed_value<Type>(
-                arg.name, raw.values[i], arg_value_location(raw, i));
+                arg.name, raw_value.text, raw_value.location);
         if (!value) {
             return Unexpected(value.error());
         }
@@ -1220,16 +1196,12 @@ template <SpecType Type>
 Expected<std::vector<typename Type::type>, CmdlineError>
 parse_option_value_view(const Option& option, OptionValueView raw) {
     std::vector<typename Type::type> result;
-    result.reserve(raw.values.size());
-    for (size_t i = 0; i < raw.values.size(); ++i) {
-        ValueLocation location;
-        if (i < raw.locations.size()) {
-            location = raw.locations[i];
-        }
-
+    result.reserve(raw.size());
+    for (const RawValue& raw_value : raw) {
+        const ValueLocation& location = raw_value.location;
         if (location.origin != ValueOrigin::kArgv) {
             Expected<void, CmdlineError> choice =
-                check_option_choice(option, raw.values[i], location);
+                check_option_choice(option, raw_value.text, location);
             if (!choice) {
                 return Unexpected(choice.error());
             }
@@ -1237,7 +1209,7 @@ parse_option_value_view(const Option& option, OptionValueView raw) {
 
         std::string context = option_value_context(option, location);
         Expected<typename Type::type, CmdlineError> value =
-            parse_typed_value<Type>(context, raw.values[i], location);
+            parse_typed_value<Type>(context, raw_value.text, location);
         if (!value) {
             return Unexpected(value.error());
         }
@@ -1254,8 +1226,7 @@ Expected<std::vector<typename Type::type>, CmdlineError>
 Invocation<Spec>::parse_option_values(
     const Option& option, const RawOpt& option_values) {
     if (option_values.is_set) {
-        return parse_option_value_view<Type>(
-            option, recorded_values(option_values));
+        return parse_option_value_view<Type>(option, option_values.values);
     }
 
     if (!option.env_name.empty()) {
@@ -1305,7 +1276,7 @@ Invocation<Spec>::parse_arg_data() const {
         }
 
         auto value = parse_typed_value<Type>(
-            arg.name, raw.values.front(), arg_value_location(raw, 0));
+            arg.name, raw.values.front().text, raw.values.front().location);
         if (!value) {
             return Unexpected(value.error());
         }
@@ -1455,7 +1426,7 @@ decltype(auto) Invocation<Spec>::opt() const {
     }
 }
 
-// Returns whether an option spelling was present on argv or a response file.
+// Returns whether an option spelling was present on argv.
 template <typename Spec>
 template <FixedString kName>
 bool Invocation<Spec>::set() const {
@@ -1473,6 +1444,18 @@ bool Invocation<Spec>::set() const {
 }
 
 // Converts runtime parse state into typed accessor data.
+//
+// Options are converted before positional arguments so that a bad option value
+// is reported ahead of a positional the user omitted. Within the arguments,
+// index order has the same effect: positionals fill left to right, so any
+// argument holding a bad value comes before the first one holding nothing.
+//
+// The rule this establishes is that a value the user typed is diagnosed before
+// a value they left out. It does not order two bad values by where they sit on
+// the command line, and it cannot: an option and the positional after it are
+// converted in separate passes, so with both wrong the option is named first.
+// Reporting one error per parse is the contract, and which of two genuinely bad
+// values gets named is not worth ordering the passes around.
 template <typename Spec>
 Expected<void, CmdlineError> Invocation<Spec>::materialize() {
     Expected<ArgDataTuple, CmdlineError> args = parse_arg_data_all();
