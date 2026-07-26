@@ -161,54 +161,11 @@ inline std::string short_option_token(char name) {
     return {'-', name};
 }
 
-// Walks argv tokens while preserving source locations for diagnostics. This
-// cursor only needs peek, drop, and location helpers.
-class Argv {
- public:
-    // Stores the token span and starts at the first user argument.
-    explicit Argv(std::span<const ArgvToken> tokens) : _tokens(tokens) {}
-
-    // Returns whether no user tokens remain.
-    bool done() const { return _index >= _tokens.size(); }
-
-    // Returns whether a token exists at the current cursor plus `offset`.
-    bool has(int offset = 0) const {
-        if (offset < 0) {
-            return false;
-        }
-        size_t index = _index + static_cast<size_t>(offset);
-        return index < _tokens.size();
-    }
-
-    // Returns the current token plus `offset`, or empty text if absent.
-    std::string_view peek(int offset = 0) const {
-        if (!has(offset)) {
-            return {};
-        }
-        return _tokens[_index + static_cast<size_t>(offset)].text;
-    }
-
-    // Returns the source location for the current token plus `offset`.
-    ValueLocation location(int offset = 0) const {
-        if (!has(offset)) {
-            return {};
-        }
-        return ValueLocation::argv(
-            _tokens[_index + static_cast<size_t>(offset)].index);
-    }
-
-    // Returns the source location for the current token plus a caret offset.
-    ValueLocation location_at(size_t offset) const {
-        return location().with_offset(offset);
-    }
-
-    // Advances the cursor by `count` tokens.
-    void drop(int count = 1) { _index += count; }
-
- private:
-    std::span<const ArgvToken> _tokens;
-    size_t _index = 1;
-};
+// Caps how many occurrences of a switch are counted. A single argv token holds
+// as many short switches as it has bytes, so the count is driven by the length
+// of the input rather than by anything the spec bounds. Linux caps one argv
+// string at 128 KiB, so counting past that says nothing a user could mean.
+inline constexpr int kMaxOccurrences = 128 * 1024;
 
 // Describes the result of trying one argv parser rule. Rules report how many
 // tokens they consumed, while accept() applies cursor movement centrally.
@@ -225,7 +182,15 @@ struct Step {
     bool matched() const { return consumed != 0; }
 };
 
-// Stores raw strings captured for one positional argument. These remain
+// Stores one recorded value together with where it came from. Keeping the two
+// in one object is what makes them impossible to get out of step; they were
+// once parallel vectors whose equal length several call sites re-checked.
+struct RawValue {
+    std::string text;
+    ValueLocation location;
+};
+
+// Stores raw values captured for one positional argument. These remain
 // unconverted until materialize() so structural matching and type parsing stay
 // separate.
 struct RawArg {
@@ -391,6 +356,47 @@ class Invocation {
     // Materializes every option into data slots.
     template <size_t kIndex = 0, typename... Values>
     Expected<OptDataTuple, CmdlineError> parse_opt_data_all(Values&&... values);
+
+    // Walks the argv tokens while preserving source locations for
+    // diagnostics. The position is a plain index rather than a cursor object
+    // holding a span, because such a span would point into whichever object it
+    // was copied from and this type is copyable.
+
+    // Returns whether no user tokens remain.
+    bool argv_done() const { return _cursor >= _tokens.size(); }
+
+    // Returns whether a token exists at the cursor plus `offset`.
+    bool argv_has(int offset = 0) const {
+        if (offset < 0) {
+            return false;
+        }
+        return _cursor + static_cast<size_t>(offset) < _tokens.size();
+    }
+
+    // Returns the token at the cursor plus `offset`, or empty text if absent.
+    std::string_view argv_peek(int offset = 0) const {
+        if (!argv_has(offset)) {
+            return {};
+        }
+        return _tokens[_cursor + static_cast<size_t>(offset)].text;
+    }
+
+    // Returns the source location for the cursor plus `offset`.
+    ValueLocation argv_location(int offset = 0) const {
+        if (!argv_has(offset)) {
+            return {};
+        }
+        return ValueLocation::argv(
+            _tokens[_cursor + static_cast<size_t>(offset)].index);
+    }
+
+    // Returns the source location for the current token plus a caret offset.
+    ValueLocation argv_location_at(size_t offset) const {
+        return argv_location().with_offset(offset);
+    }
+
+    // Advances the cursor by `count` tokens.
+    void argv_drop(int count = 1) { _cursor += static_cast<size_t>(count); }
 
     // Returns the originating program name from argv.
     static std::string program_name(int argc, const char* const argv[]) {
@@ -623,7 +629,7 @@ class Invocation {
             return false;
         }
 
-        _argv.drop(step->consumed);
+        argv_drop(step->consumed);
         return true;
     }
 
@@ -639,15 +645,15 @@ class Invocation {
         if (!*matched) {
             return Unexpected(make_error(
                 ErrorCode::kBadArgument,
-                value_info(CmdlineErrorType::kUnexpectedArgument, _argv.peek()),
-                _argv.location()));
+                value_info(CmdlineErrorType::kUnexpectedArgument, argv_peek()),
+                argv_location()));
         }
         return {};
     }
 
     // Matches the `--` option terminator.
     Expected<Step, CmdlineError> stop_token() {
-        if (!_positional_only && _argv.peek() == "--") {
+        if (!_positional_only && argv_peek() == "--") {
             _positional_only = true;
             return Step::consumed_tokens(1);
         }
@@ -657,7 +663,7 @@ class Invocation {
     // Matches an option or short-switch block at the current token. A bare "-"
     // is positional and "--" is handled by stop_token() before this rule.
     Expected<Step, CmdlineError> option_token() {
-        std::string_view token = _argv.peek();
+        std::string_view token = argv_peek();
         if (_positional_only || token == "-" || !token.starts_with("-")) {
             return Step::no_match();
         }
@@ -677,7 +683,7 @@ class Invocation {
 
     // Matches a positional argument at the current token.
     Expected<Step, CmdlineError> argument_token() {
-        Expected<void, CmdlineError> result = consume_positional(_argv.peek());
+        Expected<void, CmdlineError> result = consume_positional(argv_peek());
         if (!result) {
             return Unexpected(result.error());
         }
@@ -722,13 +728,13 @@ class Invocation {
                         ErrorCode::kUnknown,
                         subject_info(
                             CmdlineErrorType::kUnknownOption, short_token),
-                        _argv.location_at(pos)));
+                        argv_location_at(pos)));
             }
 
             const Option& option = _opts[*index];
             RawOpt& raw          = _raw.opts[*index];
             Expected<void, CmdlineError> result =
-                set_switch(option, raw, true, _argv.location_at(pos));
+                set_switch(option, raw, true, argv_location_at(pos));
             if (!result) {
                 return Unexpected(result.error());
             }
@@ -756,7 +762,7 @@ class Invocation {
                     ErrorCode::kBadArgument,
                     subject_info(
                         CmdlineErrorType::kNoValueAllowed, option_token),
-                    _argv.location_at(equals)));
+                    argv_location_at(equals)));
             }
             _raw.help_requested = true;
             return Step::consumed_tokens(1);
@@ -768,7 +774,7 @@ class Invocation {
             return Unexpected(make_error(
                 ErrorCode::kUnknown,
                 subject_info(CmdlineErrorType::kUnknownOption, option_token),
-                _argv.location()));
+                argv_location()));
         }
 
         const Option& option = _opts[*index];
@@ -789,13 +795,13 @@ class Invocation {
             return Unexpected(make_error(
                 ErrorCode::kBadArgument,
                 subject_info(CmdlineErrorType::kNoValueAllowed, option_token),
-                _argv.location_at(option_token.size())));
+                argv_location_at(option_token.size())));
         }
 
         const std::string negative = option.negative_form();
         bool enabled = negative.empty() || option_token != negative;
         Expected<void, CmdlineError> result =
-            set_switch(option, raw, enabled, _argv.location());
+            set_switch(option, raw, enabled, argv_location());
         if (!result) {
             return Unexpected(result.error());
         }
@@ -809,23 +815,23 @@ class Invocation {
         const Option& option, RawOpt& raw, std::string_view option_token,
         const std::optional<std::string>& inline_value, size_t equals) {
         std::string value;
-        ValueLocation value_location = _argv.location();
+        ValueLocation value_location = argv_location();
         int skip                     = 1;
         if (inline_value) {
             value          = *inline_value;
-            value_location = _argv.location_at(equals + 1);
+            value_location = argv_location_at(equals + 1);
 
         } else {
-            if (!_argv.has(1)) {
+            if (!argv_has(1)) {
                 return Unexpected(make_error(
                     ErrorCode::kIncomplete,
                     subject_info(
                         CmdlineErrorType::kValueRequired, option_token),
-                    _argv.location()));
+                    argv_location()));
             }
 
-            value_location = _argv.location(1);
-            value          = _argv.peek(1);
+            value_location = argv_location(1);
+            value          = argv_peek(1);
             skip           = 2;
         }
 
@@ -846,20 +852,20 @@ class Invocation {
             if (!args.empty() && args.back().accepts_many) {
                 RawArg& raw = _raw.args.back();
                 raw.values.push_back(std::string(token));
-                raw.value_locations.push_back(_argv.location());
+                raw.value_locations.push_back(argv_location());
                 return {};
             }
 
             return Unexpected(make_error(
                 ErrorCode::kOverflow,
                 value_info(CmdlineErrorType::kUnexpectedPositional, token),
-                _argv.location()));
+                argv_location()));
         }
 
         const PosArg& arg = args[_arg_index];
         RawArg& raw       = _raw.args[_arg_index];
         raw.values.push_back(std::string(token));
-        raw.value_locations.push_back(_argv.location());
+        raw.value_locations.push_back(argv_location());
         if (!arg.accepts_many) {
             ++_arg_index;
         }
@@ -874,7 +880,7 @@ class Invocation {
         if (option.count_occurrences) {
             raw.is_set    = true;
             raw.specified = true;
-            ++raw.count;
+            raw.count     = std::min(raw.count + 1, kMaxOccurrences);
             return {};
         }
 
@@ -893,7 +899,7 @@ class Invocation {
 
         raw.is_set    = enabled;
         raw.specified = true;
-        ++raw.count;
+        raw.count     = std::min(raw.count + 1, kMaxOccurrences);
         return {};
     }
 
@@ -1036,12 +1042,13 @@ class Invocation {
     // Consumes argv tokens and records matched argument and option values. The
     // rule order is "--" terminator, option token, then positional token.
     Expected<void, CmdlineError> process(int argc) {
-        _argv = Argv(_tokens);
-        while (!_argv.done()) {
+        _cursor = 1;
+        while (!argv_done()) {
             Expected<bool, CmdlineError> stopped = accept(stop_token());
             if (!stopped) {
                 return Unexpected(stopped.error());
             }
+
             if (*stopped) {
                 continue;
             }
@@ -1050,6 +1057,7 @@ class Invocation {
             if (!optioned) {
                 return Unexpected(optioned.error());
             }
+
             if (*optioned) {
                 continue;
             }
@@ -1081,7 +1089,11 @@ class Invocation {
     FaceMap _faces;
     RawCmdline _raw;
     std::vector<ArgvToken> _tokens;
-    Argv _argv{std::span<const ArgvToken>{}};
+
+    // Position within _tokens, starting past the program name. Storing an index
+    // rather than a span keeps a copy of this object pointing at its own
+    // tokens instead of at the tokens of whatever it was copied from.
+    size_t _cursor = 1;
 
     // Typed accessor storage filled after raw matching succeeds.
     ArgDataTuple _arg_data;

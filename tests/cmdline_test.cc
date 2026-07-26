@@ -2756,6 +2756,58 @@ TEST(CmdlineTest, LaterTypesInSameListOverrideEarlierTypes) {
     EXPECT_EQ(*name, "last-widget:option");
 }
 
+TEST(CmdlineTest, SwitchCountsStopAtTheCap) {
+    // One argv token drives the count by its own length, so the counter is
+    // bounded by input rather than by anything in the spec.
+    constexpr char kCountSpec[] = R"(
+        _Options
+          --verbose/-v+  Verbosity.
+    )";
+
+    std::string ordinary  = "-" + std::string(5000, 'v');
+    const char* small_v[] = {"tool", ordinary.c_str()};
+
+    auto counted = try_parse_cmdline<kCountSpec>(2, small_v);
+    ASSERT_TRUE(counted) << cmdline_error_message(counted.error());
+    EXPECT_EQ(counted->opt<"-v">(), 5000);
+
+    std::string huge      = "-" + std::string(kMaxOccurrences + 10, 'v');
+    const char* large_v[] = {"tool", huge.c_str()};
+
+    auto capped = try_parse_cmdline<kCountSpec>(2, large_v);
+    ASSERT_TRUE(capped) << cmdline_error_message(capped.error());
+    EXPECT_EQ(capped->opt<"-v">(), kMaxOccurrences);
+}
+
+TEST(CmdlineTest, ParsedResultsAreSelfContainedWhenCopied) {
+    // No public accessor reads the argv cursor once parsing is done, so a
+    // cursor pointing back into the object it came from is not observable from
+    // outside. The guarantee comes from the cursor being a plain index. This
+    // only pins that a copy outlives its original, which is the part a future
+    // change could break.
+    constexpr char kCopySpec[] = R"(
+        _Arguments
+          <input>  Input.
+
+        _Options
+          --tag=<name>+  Tags.
+    )";
+
+    const char* argv[] = {"tool", "--tag", "one", "value"};
+
+    std::unique_ptr<Cmdline<kCopySpec>> copy;
+    {
+        auto source = try_parse_cmdline<kCopySpec>(4, argv);
+        ASSERT_TRUE(source) << cmdline_error_message(source.error());
+        copy = std::make_unique<Cmdline<kCopySpec>>(*source);
+    }
+
+    EXPECT_EQ(copy->arg<"input">(), "value");
+    EXPECT_EQ(copy->opt<"--tag">(), (std::vector<std::string>{"one"}));
+    EXPECT_TRUE(copy->set<"--tag">());
+    EXPECT_FALSE(capture_usage(*copy).empty());
+}
+
 TEST(CmdlineTest, RuntimeFacesStyleWithoutChangingParsedType) {
     const char* argv[] = {"tool", "--name", "option", "arg"};
 
