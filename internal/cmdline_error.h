@@ -364,6 +364,44 @@ struct CmdlineErrorInfo {
     std::vector<std::string> choices = {};
 };
 
+// Describes a command-line parse or validation failure.
+struct CmdlineError {
+    ErrorCode code         = ErrorCode::kNothing;
+    CmdlineErrorInfo info  = {};
+    ValueLocation location = {};
+};
+
+// There's no great way to generate compile time error information in C++. The
+// best we get is static_assert in C++26 which can use constexpr functions as
+// the source of the error string. Prior to that feature we have to hack our way
+// around it.
+//
+// For pre-C++26 we'll use a type called ErrorMessage which is an empty struct
+// templated on a ParseError::Type. We'll instantiate it in a context that
+// causes the error and prints the type information, giving some hint where the
+// error was in the cmdline spec.
+
+// Wraps the line, column, and ErrorMessage into a type.
+template <size_t kLine, size_t kColumn, ParseError::Type Error>
+struct SpecErrorAt {};
+
+// Classifies compile-time accessor diagnostics.
+enum class AccessorErrorKind {
+    kArgument,
+    kOption,
+};
+
+// Wraps an invalid accessor spelling into a type for pre-C++26 diagnostics.
+template <AccessorErrorKind kKind, auto kName>
+struct AccessorError {};
+
+}  // namespace cmd
+
+namespace cmd::internal {
+
+// Builders for the detail record above. A caller reads CmdlineErrorInfo but
+// never constructs one, so these live here rather than on the public surface.
+
 // Builds error details for failures centered on a subject like an option name.
 inline CmdlineErrorInfo subject_info(
     CmdlineErrorType type, std::string_view subject) {
@@ -406,41 +444,6 @@ inline CmdlineErrorInfo typed_value_info(
         .reason    = std::string(reason),
     };
 }
-
-// Describes a command-line parse or validation failure.
-struct CmdlineError {
-    ErrorCode code         = ErrorCode::kNothing;
-    CmdlineErrorInfo info  = {};
-    ValueLocation location = {};
-};
-
-// There's no great way to generate compile time error information in C++. The
-// best we get is static_assert in C++26 which can use constexpr functions as
-// the source of the error string. Prior to that feature we have to hack our way
-// around it.
-//
-// For pre-C++26 we'll use a type called ErrorMessage which is an empty struct
-// templated on a ParseError::Type. We'll instantiate it in a context that
-// causes the error and prints the type information, giving some hint where the
-// error was in the cmdline spec.
-
-// Wraps the line, column, and ErrorMessage into a type.
-template <size_t kLine, size_t kColumn, ParseError::Type Error>
-struct SpecErrorAt {};
-
-// Classifies compile-time accessor diagnostics.
-enum class AccessorErrorKind {
-    kArgument,
-    kOption,
-};
-
-// Wraps an invalid accessor spelling into a type for pre-C++26 diagnostics.
-template <AccessorErrorKind kKind, auto kName>
-struct AccessorError {};
-
-}  // namespace cmd
-
-namespace cmd::internal {
 
 // Provides a dependent false value for delayed static assertions.
 template <typename>
