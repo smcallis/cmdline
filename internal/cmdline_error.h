@@ -315,17 +315,28 @@ struct ValueLocation {
     }
 };
 
-// Identifies the category of command-line parse failure.
+// Identifies the category of a command-line parse failure.
+//
+// This is the coarse classification a caller switches on. `CmdlineErrorInfo`
+// carries the detail behind it, and the two are not redundant: several detail
+// types share a code, and the code is what a program should branch on when it
+// wants to react rather than to print. The mapping is:
+//
+//   kUnknown      an option spelling the spec does not declare
+//   kOverflow     more input than the spec accepts
+//   kUnderflow    a required positional argument with no value
+//   kIncomplete   an option that needs a value and has none from any source
+//   kBadArgument  a value that is present but not acceptable
+//   kAlreadySet   a repeat of an option whose policy forbids repeating
+//   kNothing      no error, the value a default-constructed error carries
 enum class ErrorCode {
     kNothing     = -1,
     kUnknown     = 0,
     kOverflow    = 1,
     kUnderflow   = 2,
     kIncomplete  = 3,
-    kMultiple    = 4,
-    kBadArgument = 5,
-    kInvalid     = 6,
-    kAlreadySet  = 7,
+    kBadArgument = 4,
+    kAlreadySet  = 5,
 };
 
 // Classifies runtime command-line error details for final formatting.
