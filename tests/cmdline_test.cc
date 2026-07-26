@@ -1697,6 +1697,60 @@ TEST(CmdlineTest, FallbackWarningsShowTheValueTheUserActuallySet) {
         std::string("CMDLINE_SPLIT_TAGS=").size() + 2);
 }
 
+TEST(CmdlineTest, TypedValueErrorsAreNotMaskedByMissingPositionals) {
+    // A bad option value has to be reported even when a positional is also
+    // missing. Choice errors were never masked this way, so converting before
+    // the arity check is what makes the two agree.
+    constexpr char kSpec[] = R"(
+        _Arguments
+          <a>  A value.
+
+        _Options
+          --num=<int>           A number.
+          --mode=[safe|unsafe]  A mode.
+    )";
+
+    const char* typed_argv[] = {"tool", "--num", "xyz"};
+    auto typed               = try_parse_cmdline<kSpec>(3, typed_argv);
+    ASSERT_FALSE(typed);
+    EXPECT_EQ(
+        cmdline_error_message(typed.error()),
+        "'xyz' is not a valid int for --num: invalid int");
+
+    // The choice path already behaved this way and has to keep doing so.
+    const char* choice_argv[] = {"tool", "--mode", "bogus"};
+    auto choice               = try_parse_cmdline<kSpec>(3, choice_argv);
+    ASSERT_FALSE(choice);
+    EXPECT_NE(
+        cmdline_error_message(choice.error()).find("is not an allowed value"),
+        std::string::npos);
+
+    // A bad positional value is still reported ahead of a later missing one,
+    // because positionals fill left to right.
+    const char* order_argv[] = {"tool", "nope"};
+    auto order               = try_parse_cmdline<R"(
+        _Arguments
+          <first:int>  A number.
+          <second>     Another value.
+    )">(2, order_argv);
+    ASSERT_FALSE(order);
+    EXPECT_EQ(
+        cmdline_error_message(order.error()),
+        "'nope' is not a valid int for first: invalid int");
+
+    // With nothing wrong to report, the missing argument is still named, and
+    // it still carries a location so the caret has somewhere to sit.
+    const char* missing_argv[] = {"tool"};
+    auto missing               = try_parse_cmdline<kSpec>(1, missing_argv);
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code, ErrorCode::kUnderflow);
+    EXPECT_EQ(
+        cmdline_error_message(missing.error()),
+        "missing positional argument: a");
+    EXPECT_TRUE(missing.error().location.has_location);
+    EXPECT_EQ(missing.error().location.argument_index, 1u);
+}
+
 TEST(CmdlineTest, ChoiceErrorsStopBeforeMissingPositionals) {
     const char* argv[] = {"publish", "project", "--channel", "bad"};
 

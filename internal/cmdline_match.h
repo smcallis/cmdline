@@ -228,8 +228,9 @@ class Invocation {
     template <typename Value>
     using DataSlot = typename Spec::template DataSlot<Value>;
 
-    // Builds a command line whose only parsed state is help requested. This is
-    // used by the public help escape hatch before normal argv validation.
+    // Builds a command line whose only parsed state is help requested, without
+    // looking at argv beyond its program name. Tests use it to inspect the
+    // runtime model a spec produces without having to satisfy that spec.
     static Invocation help(
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
@@ -244,6 +245,7 @@ class Invocation {
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
         Invocation cmdline(program_name(argc, argv), faces);
+        cmdline._argc   = argc;
         cmdline._tokens = argv_tokens(argc, argv);
 
         // Help outranks any parse error, so it is looked for before matching
@@ -254,7 +256,7 @@ class Invocation {
             return cmdline;
         }
 
-        Expected<void, CmdlineError> result = cmdline.process(argc);
+        Expected<void, CmdlineError> result = cmdline.process();
         if (!result) {
             return Unexpected(result.error());
         }
@@ -305,8 +307,7 @@ class Invocation {
     template <FixedString kName>
     decltype(auto) opt() const;
 
-    // Returns whether an option spelling was present on argv or a response
-    // file.
+    // Returns whether an option spelling was present on argv.
     template <FixedString kName>
     bool set() const;
 
@@ -314,6 +315,16 @@ class Invocation {
     // Records a non-fatal runtime warning.
     void warn(CmdlineError warning) {
         _raw.warnings.push_back(std::move(warning));
+    }
+
+    // Builds the error for a positional argument that received no value. The
+    // caret sits one past the last argv token, since what is wrong with the
+    // command line is the place where something should have been and is not.
+    CmdlineError missing_argument_error(const PosArg& arg) const {
+        return make_error(
+            ErrorCode::kUnderflow,
+            subject_info(CmdlineErrorType::kMissingArgument, arg.name),
+            static_cast<size_t>(_argc));
     }
 
     // Builds runtime metadata and stores the originating program name. This
@@ -947,29 +958,11 @@ class Invocation {
 
     // Checks final retained argv parse state before typed materialization. Help
     // is an escape hatch, so missing required values do not block usage output.
-    Expected<void, CmdlineError> finish(int argc) {
-        Expected<void, CmdlineError> choices = validate_choices();
-        if (!choices) {
-            return Unexpected(choices.error());
-        }
-
-        if (_raw.help_requested) {
-            return {};
-        }
-
-        for (size_t arg = 0; arg < _args.size(); ++arg) {
-            const PosArg& spec = _args[arg];
-            const RawArg& raw  = _raw.args[arg];
-            if (spec.required && raw.values.empty()) {
-                return Unexpected(make_error(
-                    ErrorCode::kUnderflow,
-                    subject_info(CmdlineErrorType::kMissingArgument, spec.name),
-                    argc));
-            }
-        }
-
-        return {};
-    }
+    //
+    // Missing positionals are deliberately not checked here. They are reported
+    // during materialization instead, so that a value the user actually typed
+    // is diagnosed before they are told about one they left out.
+    Expected<void, CmdlineError> finish() { return validate_choices(); }
 
     // Returns whether one option token draws its value from the token after
     // it. Tokens carrying an inline value, and tokens that name no declared
@@ -1000,7 +993,7 @@ class Invocation {
         return false;
     }
 
-    // Returns whether the expanded tokens ask for help before any '--'. Values
+    // Returns whether the tokens ask for help before any '--'. Values
     // are stepped over so that a value such as '-hello' does not read as the
     // help switch.
     bool tokens_request_help() const {
@@ -1023,7 +1016,7 @@ class Invocation {
 
     // Consumes argv tokens and records matched argument and option values. The
     // rule order is "--" terminator, option token, then positional token.
-    Expected<void, CmdlineError> process(int argc) {
+    Expected<void, CmdlineError> process() {
         _cursor = 1;
         while (!argv_done()) {
             Expected<bool, CmdlineError> stopped = accept(stop_token());
@@ -1049,7 +1042,7 @@ class Invocation {
                 return Unexpected(argued.error());
             }
         }
-        return finish(argc);
+        return finish();
     }
 
     // Materializes raw argv state into typed accessor data. This is called only
@@ -1084,6 +1077,10 @@ class Invocation {
     // Cursor state used only while process() is walking argv.
     size_t _arg_index     = 0;
     bool _positional_only = false;
+
+    // Original argv length, kept so a missing value can point one past the end
+    // of the command line the user typed.
+    int _argc = 0;
 };
 
 // Returns a filled slot value, or an inert fallback for help-only results.
@@ -1260,16 +1257,16 @@ Invocation<Spec>::parse_arg_data() const {
     const PosArg& arg = _args[kIndex];
     const RawArg& raw = _raw.args[kIndex];
     if constexpr (Spec::arg_spec(kIndex).variadic) {
+        if constexpr (Spec::arg_spec(kIndex).required) {
+            if (raw.values.empty()) {
+                return Unexpected(missing_argument_error(arg));
+            }
+        }
         return parse_arg_values<Type>(arg, raw);
     } else {
         if (raw.values.empty()) {
             if constexpr (Spec::arg_spec(kIndex).required) {
-                return Unexpected(
-                    CmdlineError{
-                        .code = ErrorCode::kUnderflow,
-                        .info = subject_info(
-                            CmdlineErrorType::kMissingArgument, arg.name),
-                    });
+                return Unexpected(missing_argument_error(arg));
             } else {
                 return std::optional<typename Type::type>{};
             }
@@ -1458,14 +1455,14 @@ bool Invocation<Spec>::set() const {
 // values gets named is not worth ordering the passes around.
 template <typename Spec>
 Expected<void, CmdlineError> Invocation<Spec>::materialize() {
-    Expected<ArgDataTuple, CmdlineError> args = parse_arg_data_all();
-    if (!args) {
-        return Unexpected(args.error());
-    }
-
     Expected<OptDataTuple, CmdlineError> options = parse_opt_data_all();
     if (!options) {
         return Unexpected(options.error());
+    }
+
+    Expected<ArgDataTuple, CmdlineError> args = parse_arg_data_all();
+    if (!args) {
+        return Unexpected(args.error());
     }
 
     _arg_data = std::move(*args);
