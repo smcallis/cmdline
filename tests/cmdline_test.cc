@@ -97,8 +97,8 @@ struct PortType {
     static constexpr std::string_view name = "port";
 
     // Parses a decimal port number.
-    static constexpr Expected<type, TypeConversionError> parse(
-        std::string_view text) {
+    static CMDLINE_TEST_CONSTEXPR_PARSE Expected<type, TypeConversionError>
+    parse(std::string_view text) {
         if (text.empty()) {
             return Unexpected(TypeConversionError("empty port"));
         }
@@ -144,6 +144,35 @@ struct FormattedPortType {
     }
 };
 
+// Returns a value the compiler cannot compute. Declared here and defined below
+// so that the type using it is constexpr-callable for some inputs and not
+// others, which SpecType permits and compile-time default checking must not
+// turn into a hard error.
+int runtime_hint();
+
+// Custom type whose parse is constexpr for accepted values but whose failure
+// path is not. This is legal: parse only has to work in a constant expression
+// for the values it is actually handed.
+struct PartiallyConstexprType {
+    using type = int;
+
+    static constexpr std::string_view name = "partial";
+
+    // Parses the one accepted value, reporting anything else at runtime.
+    static CMDLINE_TEST_CONSTEXPR_PARSE Expected<type, TypeConversionError>
+    parse(std::string_view text) {
+        if (text == "1") {
+            return 1;
+        }
+        return Unexpected(
+            TypeConversionError("bad " + std::to_string(runtime_hint())));
+    }
+};
+
+int runtime_hint() {
+    return 7;
+}
+
 // Custom type that only accepts one comma-containing scalar value.
 struct CommaType {
     using type = int;
@@ -151,8 +180,8 @@ struct CommaType {
     static constexpr std::string_view name = "comma";
 
     // Parses exactly "a,b" to prove scalar defaults are not comma-split.
-    static constexpr Expected<type, TypeConversionError> parse(
-        std::string_view text) {
+    static CMDLINE_TEST_CONSTEXPR_PARSE Expected<type, TypeConversionError>
+    parse(std::string_view text) {
         if (text != "a,b") {
             return Unexpected(TypeConversionError("invalid comma value"));
         }
@@ -167,8 +196,8 @@ struct QuoteDefaultType {
     static constexpr std::string_view name = "quote-default";
 
     // Parses one value that includes an embedded quote.
-    static constexpr Expected<type, TypeConversionError> parse(
-        std::string_view text) {
+    static CMDLINE_TEST_CONSTEXPR_PARSE Expected<type, TypeConversionError>
+    parse(std::string_view text) {
         if (text != R"(say "hello")") {
             return Unexpected(TypeConversionError("invalid quote value"));
         }
@@ -2840,6 +2869,40 @@ TEST(CmdlineTest, LaterTypesInSameListOverrideEarlierTypes) {
     std::optional<std::string> name = parsed->opt<"--name">();
     ASSERT_TRUE(name);
     EXPECT_EQ(*name, "last-widget:option");
+}
+
+TEST(CmdlineTest, PartiallyConstexprTypesDeferDefaultCheckingToRuntime) {
+    // Compile-time default validation asks whether the scan as a whole is
+    // constexpr-callable, not whether each value is. Asking per value and then
+    // calling parse directly turns a legal user type into a hard compile error
+    // naming an unrelated function, because SpecType only requires parse to
+    // work in a constant expression for the values it is given.
+    //
+    // Reaching this test at all is most of the point: it has to compile.
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<
+        R"(
+        _Options
+          --num=<partial>+  Numbers. [default: 1,bad]
+    )",
+        TypeList<PartiallyConstexprType>>(1, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(
+        cmdline_error_message(parsed.error()),
+        "'bad' is not a valid partial for default for --num: bad 7");
+
+    // A default the type does accept still works.
+    auto good = try_parse_cmdline<
+        R"(
+        _Options
+          --num=<partial>+  Numbers. [default: 1,1]
+    )",
+        TypeList<PartiallyConstexprType>>(1, argv);
+
+    ASSERT_TRUE(good) << cmdline_error_message(good.error());
+    EXPECT_EQ(good->opt<"--num">(), (std::vector<int>{1, 1}));
 }
 
 TEST(CmdlineTest, SwitchCountsStopAtTheCap) {

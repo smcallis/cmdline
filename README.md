@@ -397,6 +397,15 @@ If `parse` can be evaluated at compile time for a default value, `cmdline`
 validates that default while compiling the spec. Runtime values and environment
 values are still validated at runtime.
 
+Declaring `parse` constexpr is what opts a custom type into this, and it
+requires C++23. `std::expected` is a literal type, so the keyword is fine there,
+but the TartanLlama polyfill predates constexpr destructors and is not, which
+makes a `constexpr` function returning it ill-formed rather than merely never
+constant. Below C++23, leave the keyword off and the type's defaults are checked
+at runtime, the same treatment environment values always get. The built-in
+numeric types already follow this rule, so their defaults are compile-time
+checked only where the standard library allows it.
+
 When multiple types use the same name, the later type wins, and later
 `TypeList`s win over earlier ones. That lets applications override built-in
 types or layer project-specific definitions over shared defaults.

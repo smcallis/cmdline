@@ -8,6 +8,16 @@
 // Provides shared test-only helpers for environment management and usage-text
 // assertions.
 
+// Spells `constexpr` on a test value type's parse() only where the return type
+// allows it. Below C++23 the expected polyfill is not a literal type, so a
+// constexpr function returning one is ill-formed rather than merely never
+// constant, and those tests fall back to runtime default checking.
+#if defined(CMDLINE_HAS_STD_EXPECTED)
+#define CMDLINE_TEST_CONSTEXPR_PARSE constexpr
+#else
+#define CMDLINE_TEST_CONSTEXPR_PARSE
+#endif
+
 namespace cmd_test {
 
 struct SavedEnv {

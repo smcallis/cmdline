@@ -13,8 +13,15 @@
 #include "cmdline_error.h"
 #include "cmdline_rules.h"
 
-#if defined(__cpp_lib_constexpr_charconv) && \
-    __cpp_lib_constexpr_charconv >= 202207L
+// Two things have to hold for the numeric parsers to run at compile time:
+// from_chars must be usable in a constant expression, and the return type must
+// be literal, which it is not with the expected polyfill. Requiring both keeps
+// the declaration well formed rather than relying on a compiler to overlook it,
+// since a constexpr function that can never be constant is ill-formed with no
+// diagnostic required and both compilers happen to say nothing.
+#if defined(__cpp_lib_constexpr_charconv) &&   \
+    __cpp_lib_constexpr_charconv >= 202207L && \
+    defined(CMDLINE_HAS_STD_EXPECTED)
 #define CMDLINE_CONSTEXPR_CHARCONV constexpr
 #else
 #define CMDLINE_CONSTEXPR_CHARCONV

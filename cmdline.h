@@ -310,7 +310,10 @@ namespace cmd {
 //   defaults fail spec compilation at the default location. Repeated defaults
 //   are split on commas before validation, and quoted defaults have escaped
 //   quotes and backslashes unescaped first. Environment variables are still
-//   runtime-only and are never compile-time validated.
+//   runtime-only and are never compile-time validated. Declaring `parse`
+//   constexpr is what opts a custom type into this, and requires C++23: below
+//   that the expected polyfill is not a literal type, so a constexpr function
+//   returning one is ill-formed.
 //
 // Faces
 // ‾‾‾‾‾
