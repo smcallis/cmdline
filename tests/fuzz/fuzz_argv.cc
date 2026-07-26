@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cmdline.h"
+#include "fuzz_oracles.h"
 #include "internal/cmdline_print.h"
 
 // Fuzzes a full parse against a spec exercising every option shape, using the
@@ -23,61 +24,7 @@ namespace {
 
 using namespace cmd::internal;
 
-// Aborts when a claimed invariant does not hold. Assert is not used because the
-// fuzzer should fail identically in optimized builds.
-void require(bool ok, const char* what) {
-    if (!ok) {
-        std::fprintf(stderr, "invariant failed: %s\n", what);
-        __builtin_trap();
-    }
-}
-
-// Returns whether text decodes as UTF-8 with no truncated or stray sequences.
-bool well_formed_utf8(std::string_view text) {
-    size_t offset = 0;
-    while (offset < text.size()) {
-        if ((static_cast<unsigned char>(text[offset]) & 0xC0) == 0x80) {
-            return false;
-        }
-
-        const size_t length = utf8_valid_sequence(text, offset);
-        if (length == 1 && utf8_sequence_length(
-                               static_cast<unsigned char>(text[offset])) != 1) {
-            return false;
-        }
-        offset += length;
-    }
-    return true;
-}
-
-// Returns whether text carries anything a terminal would act on.
-//
-// The patterns are matched directly rather than by calling the library's
-// decoder, so this cannot agree with a bug in it. A byte below 0x20 or 0x7F is
-// always standalone, since UTF-8 continuation bytes start at 0x80. A C1 control
-// written as its two-byte encoding is matched as that pair, which is the
-// spelling a terminal in UTF-8 mode actually acts on.
-bool has_stray_control(std::string_view text) {
-    for (size_t index = 0; index < text.size(); ++index) {
-        const unsigned char byte = static_cast<unsigned char>(text[index]);
-        if (byte == '\n') {
-            continue;
-        }
-
-        if (byte < 0x20 || byte == 0x7F) {
-            return true;
-        }
-
-        if (byte == 0xC2 && index + 1 < text.size()) {
-            const unsigned char next =
-                static_cast<unsigned char>(text[index + 1]);
-            if (next >= 0x80 && next <= 0x9F) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
+using namespace cmd_fuzz;
 
 // Checks what a rendered diagnostic promises whoever prints it.
 void check_diagnostic(
@@ -97,14 +44,13 @@ void check_diagnostic(
     require(context.column <= context.line.size(), "caret within context");
     require(context.line.size() <= kContextSize, "context within budget");
 
-    // Alignment only means anything when the tokens decoded to begin with. A
-    // caret pointing at a stray continuation byte the caller passed is naming
-    // the byte that is actually there, which is the best answer available.
-    if (well_formed_utf8(context.line)) {
-        require(
-            is_utf8_boundary(context.line, context.column),
-            "caret on a character boundary");
-    }
+    // Escaping replaces every byte standing outside a UTF-8 sequence, so the
+    // rendered line decodes whatever the caller passed, and a caret in it
+    // always names a whole character rather than the middle of one.
+    require(well_formed_utf8(context.line), "context line is valid UTF-8");
+    require(
+        is_utf8_boundary(context.line, context.column),
+        "caret on a character boundary");
 }
 
 constexpr char kSpec[] = R"(

@@ -435,6 +435,28 @@ constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
     return code;
 }
 
+// One decoded UTF-8 sequence.
+//
+// `valid` is false for a byte standing outside any well-formed sequence: a
+// truncated or overlong form, a stray continuation byte, a surrogate, or a lead
+// byte no sequence can start with. Such a byte decodes to its own value so a
+// caller can name it, but emitting it as text leaves the result outside UTF-8
+// and its printed width unknowable.
+struct Utf8Sequence {
+    char32_t code = 0;
+    size_t length = 1;
+    bool valid    = true;
+};
+
+// Decodes the UTF-8 sequence at `offset` without advancing it.
+constexpr Utf8Sequence next_utf8(std::string_view text, size_t offset) {
+    const unsigned char lead = static_cast<unsigned char>(text[offset]);
+    size_t next              = offset;
+    const char32_t code      = decode_utf8(text, next);
+    const size_t length      = next - offset;
+    return {code, length, length > 1 || lead < 0x80};
+}
+
 // Returns how many terminal columns one code point occupies. Combining marks
 // and zero-width joiners take none, East Asian wide ranges and emoji take two,
 // and everything else takes one.

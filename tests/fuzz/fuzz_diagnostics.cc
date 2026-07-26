@@ -3,6 +3,7 @@
 #include <string>
 #include <string_view>
 
+#include "fuzz_oracles.h"
 #include "internal/cmdline_print.h"
 
 // Fuzzes the diagnostic text pipeline: UTF-8 measurement, context trimming, and
@@ -18,71 +19,7 @@ namespace {
 using namespace cmd;
 using namespace cmd::internal;
 
-// Aborts when a claimed invariant does not hold. Assert is not used because the
-// fuzzer should fail identically in optimized builds.
-void require(bool ok, const char* what) {
-    if (!ok) {
-        std::fprintf(stderr, "invariant failed: %s\n", what);
-        __builtin_trap();
-    }
-}
-
-// Returns whether text decodes as UTF-8 with no truncated or stray sequences.
-bool well_formed_utf8(std::string_view text) {
-    size_t offset = 0;
-    while (offset < text.size()) {
-        const unsigned char lead = static_cast<unsigned char>(text[offset]);
-
-        // utf8_sequence_length reports one byte for anything it cannot
-        // classify, including a continuation byte, so a stray one has to be
-        // rejected here rather than treated as a one-byte character.
-        if ((lead & 0xC0) == 0x80) {
-            return false;
-        }
-
-        const size_t length = utf8_sequence_length(lead);
-        if (offset + length > text.size()) {
-            return false;
-        }
-
-        for (size_t index = 1; index < length; ++index) {
-            if (is_utf8_boundary(text, offset + index)) {
-                return false;
-            }
-        }
-        offset += length;
-    }
-    return true;
-}
-
-// Returns whether text carries anything a terminal would act on.
-//
-// The patterns are matched directly rather than by calling the library's
-// decoder, so this cannot agree with a bug in it. A byte below 0x20 or 0x7F is
-// always standalone, since UTF-8 continuation bytes start at 0x80. A C1 control
-// written as its two-byte encoding is matched as that pair, which is the
-// spelling a terminal in UTF-8 mode actually acts on.
-bool has_stray_control(std::string_view text) {
-    for (size_t index = 0; index < text.size(); ++index) {
-        const unsigned char byte = static_cast<unsigned char>(text[index]);
-        if (byte == '\n') {
-            continue;
-        }
-
-        if (byte < 0x20 || byte == 0x7F) {
-            return true;
-        }
-
-        if (byte == 0xC2 && index + 1 < text.size()) {
-            const unsigned char next =
-                static_cast<unsigned char>(text[index + 1]);
-            if (next >= 0x80 && next <= 0x9F) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
+using namespace cmd_fuzz;
 
 // Checks the properties trim_cmdline_context promises its caller.
 void check_trim(std::string line, size_t column) {
@@ -133,18 +70,35 @@ void check_quote(std::string_view token, size_t offset) {
         !has_stray_control(quoted.text),
         "quoted text has no control code points");
 
+    // Every byte that decodes to nothing is escaped, so the result is decodable
+    // however undecodable the token was.
+    require(well_formed_utf8(quoted.text), "quoted text is valid UTF-8");
+
     // Staying in bounds is not what the offset is for. It exists so a caret
     // lands on the same character the caller pointed at, and the only way to
     // know it still does is to look at that character.
     //
     // Only an aligned offset names a character. Every real caller derives one
     // from an ASCII delimiter such as '=', so an offset pointing into the
-    // middle of a sequence is not a position this has to preserve. A character
-    // that gets escaped or quoted is not preserved byte for byte either.
+    // middle of a sequence is not a position this has to preserve.
     if (offset < token.size() && is_utf8_boundary(token, offset)) {
         size_t next         = offset;
         const char32_t code = decode_utf8(token, next);
-        if (!is_control_code_point(code) && code != U'\'') {
+
+        // A character that is escaped or quoted does not survive byte for byte,
+        // and the offset names the start of what replaced it. Escaping is what
+        // a control code point gets, and also what a byte gets when no valid
+        // sequence starts at it.
+        const bool escaped =
+            is_control_code_point(code) || !sequence_is_valid_at(token, offset);
+        if (escaped) {
+            require(
+                quoted.offset < quoted.text.size(),
+                "escaped offset names a character");
+            require(
+                quoted.text[quoted.offset] == '\\',
+                "escaped offset names its escape");
+        } else if (code != U'\'') {
             require(
                 quoted.offset < quoted.text.size(),
                 "quoted offset names a character");

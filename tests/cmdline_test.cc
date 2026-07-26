@@ -1419,6 +1419,57 @@ TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
     EXPECT_NE(error.find("realinput"), std::string::npos) << error;
 }
 
+TEST(CmdlineTest, BytesThatDecodeToNothingAreEscaped) {
+    // A byte outside any well-formed sequence has no width a terminal agrees
+    // on: one following Unicode guidance shows a single replacement character
+    // for a truncated sequence, so passing the bytes through would leave the
+    // caret ahead of where it belongs. Escaping them keeps the output
+    // decodable, which is what makes a column count mean something.
+    const std::string attack =
+        "x\xe0\xa0"   // three-byte lead with its third byte missing
+        "y\xbf"       // continuation byte with no lead
+        "z\xf8"       // lead byte no sequence may start with
+        "w\xc0\xaf";  // overlong encoding of '/'
+
+    const char* argv[] = {"tool", attack.c_str(), "notanint"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <a>      Anything.
+          <b:int>  A number.
+    )">(3, argv);
+
+    ASSERT_FALSE(parsed);
+    const std::string rendered = format_cmdline_error(
+        parsed.error(), 3, argv, default_syntax_faces(), false);
+
+    // Nothing undecodable survives, and the escapes name the bytes that were
+    // there so a reader can see what was passed.
+    EXPECT_FALSE(has_control_bytes(rendered));
+    for (std::string_view escape :
+         {"\\xe0", "\\xa0", "\\xbf", "\\xf8", "\\xc0", "\\xaf"}) {
+        EXPECT_NE(rendered.find(escape), std::string::npos) << escape;
+    }
+
+    // The ordinary letters around them are untouched.
+    EXPECT_NE(rendered.find("x\\xe0\\xa0y"), std::string::npos);
+
+    // Valid multi-byte text on the same path still goes out as itself.
+    const std::string japanese = "\xe6\x97\xa5\xe6\x9c\xac";
+    const char* utf8_argv[]    = {"tool", japanese.c_str(), "notanint"};
+
+    auto utf8_parsed = try_parse_cmdline<R"(
+        _Arguments
+          <a>      Anything.
+          <b:int>  A number.
+    )">(3, utf8_argv);
+
+    ASSERT_FALSE(utf8_parsed);
+    const std::string utf8_rendered = format_cmdline_error(
+        utf8_parsed.error(), 3, utf8_argv, default_syntax_faces(), false);
+    EXPECT_NE(utf8_rendered.find(japanese), std::string::npos);
+}
+
 TEST(CmdlineTest, C1ControlBytesAreEscapedWithoutBreakingUtf8) {
     // U+009B is CSI and U+009D is OSC. Both spellings appear below on purpose.
     // A terminal in UTF-8 mode acts on the encoded pair C2 9B and discards the

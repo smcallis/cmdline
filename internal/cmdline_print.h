@@ -91,19 +91,19 @@ inline QuotedArgvToken escape_control_text(
             mapped        = true;
         }
 
-        // The decision is made on the decoded code point rather than on a
-        // byte. Anything else escapes a C1 control written as one byte while
+        // The decision is made on the decoded sequence rather than on a byte.
+        // Deciding by byte escapes a C1 control written as one byte while
         // passing the same control written as two, which is the spelling a
-        // terminal in UTF-8 mode actually acts on. Ordinary text is copied
-        // whole, so a word of Japanese does not turn into hex.
-        size_t next         = index;
-        const char32_t code = decode_utf8(text, next);
-        if (is_control_code_point(code)) {
-            result.text += escape_control_code(code);
+        // terminal in UTF-8 mode acts on. Ordinary text is copied whole, so a
+        // word of Japanese does not turn into hex, while a byte that decodes to
+        // nothing is escaped so the result stays UTF-8 and stays measurable.
+        const Utf8Sequence at = next_utf8(text, index);
+        if (!at.valid || is_control_code_point(at.code)) {
+            result.text += escape_control_code(at.code);
         } else {
-            result.text.append(text, index, next - index);
+            result.text.append(text, index, at.length);
         }
-        index = next;
+        index += at.length;
     }
 
     if (!mapped) {
@@ -124,8 +124,11 @@ inline std::string escaped(std::string_view text) {
 inline QuotedArgvToken quote_cmdline_token(
     std::string_view token, size_t offset) {
     offset = std::min(offset, token.size());
+
+    // A token needing no shell quoting can still carry something unprintable,
+    // so it goes through escaping rather than straight out.
     if (!needs_cmdline_quote(token)) {
-        return {std::string(token), offset};
+        return escape_control_text(token, offset);
     }
 
     QuotedArgvToken result;
@@ -139,18 +142,18 @@ inline QuotedArgvToken quote_cmdline_token(
             mapped        = true;
         }
 
-        // Decoded code points for the same reason as escape_control_text: a
-        // control is a control however it was encoded.
-        size_t next         = index;
-        const char32_t code = decode_utf8(token, next);
-        if (code == U'\'') {
+        // Decoded sequences for the same reason as escape_control_text: a
+        // control is a control however it was encoded, and a byte that decodes
+        // to nothing cannot be printed as itself.
+        const Utf8Sequence at = next_utf8(token, index);
+        if (at.code == U'\'' && at.valid) {
             result.text += "'\\''";
-        } else if (is_control_code_point(code)) {
-            result.text += escape_control_code(code);
+        } else if (!at.valid || is_control_code_point(at.code)) {
+            result.text += escape_control_code(at.code);
         } else {
-            result.text.append(token, index, next - index);
+            result.text.append(token, index, at.length);
         }
-        index = next;
+        index += at.length;
     }
 
     if (!mapped) {
