@@ -123,6 +123,7 @@ struct ParseError {
         kTextAfterOptionTag,
         kTextAfterDeclaration,
         kTagOnArgument,
+        kTagRequiresSpace,
         kTooManyArguments,
         kTooManyLines,
         kTooManyOptions,
@@ -178,6 +179,7 @@ struct ParseError {
           case kTextAfterOptionTag:      return "option tags must come after description";
           case kTextAfterDeclaration:    return "unexpected text after declaration";
           case kTagOnArgument:           return "tags are not supported on positional arguments";
+          case kTagRequiresSpace:        return "option tag must follow a space";
           case kTooManyArguments:        return "too many arguments";
           case kTooManyLines:            return "too many lines";
           case kTooManyOptions:          return "too many options";

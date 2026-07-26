@@ -884,6 +884,13 @@ constexpr ParseStatus parse_tags(
         }
     };
 
+    // Returns whether the '[' under the cursor is separated from whatever
+    // precedes it. Glued to description text a tag reads as part of that text,
+    // so the space is the only thing telling the two apart.
+    const auto tag_is_separated = [&]() {
+        return cursor.pos > tail.data() && is_horizontal_space(cursor.pos[-1]);
+    };
+
     bool seen_tag = false;
     while (cursor.peek() != '\0') {
         cursor.skip_horizontal_space();
@@ -891,7 +898,7 @@ constexpr ParseStatus parse_tags(
             break;
         }
 
-        if (!cursor.accept('[')) {
+        if (cursor.peek() != '[') {
             if (seen_tag) {
                 return Unexpected(
                     cursor.error(ParseError::kTextAfterOptionTag));
@@ -901,6 +908,11 @@ constexpr ParseStatus parse_tags(
             continue;
         }
 
+        if (!tag_is_separated()) {
+            return Unexpected(cursor.error(ParseError::kTagRequiresSpace));
+        }
+
+        cursor.accept('[');
         ParseResult<const char*> parsed_tag = parser.parse_tag();
         if (!parsed_tag) {
             return Unexpected(parsed_tag.error());
@@ -1025,11 +1037,16 @@ constexpr ParseResult<OptSpec> parse_opt_line(
 
     // Rejects text glued to the end of the declaration. Without this a typo
     // such as a missing '=' is absorbed into the description, which silently
-    // changes what the option means. A tag may still follow immediately, since
-    // the description between them is optional.
+    // changes what the option means. Tags are held to the same rule: a '['
+    // sitting directly after '=' could open either a choice list or a tag, and
+    // requiring the space is what leaves only one reading.
     const auto expect_description_space = [&]() -> ParseStatus {
         char next = cursor.peek();
-        if (next != '\0' && next != '[' && !is_horizontal_space(next)) {
+        if (next == '[') {
+            return Unexpected(cursor.error(ParseError::kTagRequiresSpace));
+        }
+
+        if (next != '\0' && !is_horizontal_space(next)) {
             return Unexpected(cursor.error(ParseError::kTextAfterDeclaration));
         }
         return {};

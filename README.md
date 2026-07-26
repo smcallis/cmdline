@@ -266,10 +266,21 @@ Supported tags:
 - `[required]` requires argv, environment, or a default value.
 - `[hidden]` omits the option from generated usage.
 
-The description is optional, so `--tag=<name>+[required]` with no space is
-accepted. Anything else attached to the end of a declaration is a spec error:
-a typo such as a missing `=` in `--config<path>` would otherwise be read as a
-switch named `--config` with `path>` as its description.
+Every tag is preceded by horizontal whitespace, so `--tag=<name>+ [required]` is
+a tag and `--tag=<name>+[required]` is a spec error. The rule exists because a
+`[` sitting directly after `=` could open either a choice list or a tag:
+`--token=[required]` would have two readings, and it has one. The choice grammar
+binds first, making that a value option accepting the single value `required`.
+Write `--token=  Token. [required]` for the tag.
+
+Anything else attached to the end of a declaration is a spec error too: a typo
+such as a missing `=` in `--config<path>` would otherwise be read as a switch
+named `--config` with `path>` as its description.
+
+Tags are an option grammar, so a positional argument line rejects any unescaped
+`[` that would open one, whether or not it names a recognized tag. Write `\[`
+and `\]` for literal brackets in an argument description. Continuation and raw
+help lines are prose rather than declarations and need no escaping.
 
 Environment variables use POSIX-style names: an ASCII letter or `_`, followed
 by letters, digits, or `_`. Defaults containing horizontal whitespace must be

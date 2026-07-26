@@ -266,26 +266,76 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnOptionDeclaration) {
     EXPECT_FALSE(after_repeat.has_value());
 }
 
-TEST(CmdlineParserTest, AcceptsTagsGluedToAnOptionDeclaration) {
-    // The description between a declaration and its tags is optional, so a tag
-    // may follow immediately. Only text that is not a tag is a mistake.
+TEST(CmdlineParserTest, RejectsTagsGluedToAnOptionDeclaration) {
+    // A '[' directly after '=' could open either a choice list or a tag.
+    // Requiring the space is what leaves exactly one reading, so the rule
+    // applies to every tag rather than only the ambiguous position.
     constexpr auto required = parse_and_check_spec<R"(
         _Options
           --tag=<name>+[required]
     )">();
-    EXPECT_TRUE(required.has_value());
+    ASSERT_FALSE(required.has_value());
+    EXPECT_EQ(
+        required.error().error_message(), "option tag must follow a space");
 
     constexpr auto env = parse_and_check_spec<R"(
         _Options
           --config=<path>[env: CFG]
     )">();
-    EXPECT_TRUE(env.has_value());
+    ASSERT_FALSE(env.has_value());
+    EXPECT_EQ(env.error().error_message(), "option tag must follow a space");
 
     constexpr auto after_choices = parse_and_check_spec<R"(
         _Options
           --mode=[a|b][hidden]
     )">();
-    EXPECT_TRUE(after_choices.has_value());
+    ASSERT_FALSE(after_choices.has_value());
+    EXPECT_EQ(
+        after_choices.error().error_message(),
+        "option tag must follow a space");
+
+    // Glued to description text a tag reads as part of that text, so it is
+    // rejected in that position too rather than only after a declaration.
+    constexpr auto after_text = parse_and_check_spec<R"(
+        _Options
+          --config=  Config file.[required]
+    )">();
+    ASSERT_FALSE(after_text.has_value());
+    EXPECT_EQ(
+        after_text.error().error_message(), "option tag must follow a space");
+
+    // Adjacent tags need the space for the same reason.
+    constexpr auto adjacent = parse_and_check_spec<R"(
+        _Options
+          --config=  Config file. [env: CFG][required]
+    )">();
+    ASSERT_FALSE(adjacent.has_value());
+    EXPECT_EQ(
+        adjacent.error().error_message(), "option tag must follow a space");
+
+    // With the space each of these is unambiguous.
+    constexpr auto spaced = parse_and_check_spec<R"(
+        _Options
+          --tag=<name>+ [required]
+          --config=<path> [env: CFG]
+          --mode=[a|b] [hidden]
+    )">();
+    EXPECT_TRUE(spaced.has_value());
+}
+
+TEST(CmdlineParserTest, BracketAfterEqualsIsAlwaysAChoiceList) {
+    // Entry 4 in BUGS.md: '--token=[required]' used to be ambiguous. Now that
+    // tags need a space, the glued form is a one-value choice list and nothing
+    // else, which is worth pinning because it still reads like a tag.
+    constexpr auto spec = parse_spec<R"(
+        _Options
+          --token=[required]  API token.
+    )">();
+
+    ASSERT_TRUE(spec.has_value());
+    EXPECT_EQ(spec->opts[0].value_type, ValueType::kChoice);
+    EXPECT_EQ(spec->opts[0].choices.view(spec->source), "required");
+    EXPECT_FALSE(spec->opts[0].required);
 }
 
 TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {

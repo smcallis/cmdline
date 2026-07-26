@@ -159,11 +159,16 @@ namespace cmd {
 //     Description text is the trimmed text after the option grammar and before
 //     any tags. Use `\[` or `\]` to include literal brackets in descriptions.
 //     Tags must come after the end of the description, and are specified as
-//     separate `[]` delimited blocks. The description is optional, so a tag may
-//     follow the declaration with no space. Anything else glued to the end of a
-//     declaration is rejected, because a typo such as a missing `=` would
-//     otherwise be absorbed into the description and change what the option
-//     means:
+//     separate `[]` delimited blocks.
+//
+//     Every tag is preceded by horizontal whitespace. Without that rule a `[`
+//     sitting directly after `=` could open either a choice list or a tag, and
+//     `--token=[required]` would have two readings. It has one: the choice
+//     grammar binds first, so that is a value option accepting the single
+//     value `required`. Write `--token=  Token. [required]` for the tag.
+//     Anything else glued to the end of a declaration is rejected too, because
+//     a typo such as a missing `=` would otherwise be absorbed into the
+//     description and change what the option means:
 //
 //       `[default: value]`  Default value
 //       `[env: NAME]`       Environment variable fallback
@@ -173,6 +178,14 @@ namespace cmd {
 //     `default`, `env`, and `required` are valid only on value-taking options.
 //     Tags are an option grammar and are rejected on positional arguments.
 //     Empty default values and empty environment names are rejected.
+//
+//     Tags are an option grammar, so a positional argument line rejects any
+//     unescaped `[` that would open one. The check is deliberately blunt: it
+//     does not ask whether the bracket names a recognized tag, because the
+//     mistake worth catching is a tag that looks functional and does nothing.
+//     Write `\[` and `\]` for literal brackets in an argument description.
+//     Continuation and raw help lines are prose rather than declarations, so
+//     they carry brackets without escaping.
 //
 //     Environment variable names follow POSIX style, starting with an ASCII
 //     letter or `_`, then alphanumeric characters or `_`. `default` values
