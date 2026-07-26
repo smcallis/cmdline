@@ -447,6 +447,10 @@ template <typename>
 inline constexpr bool kAlwaysFalse = false;
 
 #if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
+// Reports a diagnostic that did not fit its buffer. Not constexpr on purpose,
+// so calling it during constant evaluation fails the compile.
+inline void diagnostic_message_overflowed() {}
+
 // Builds source context around the parse location for C++26 diagnostics.
 template <
     auto kSourceText, size_t kLine, size_t kColumn, ParseError::Type kType>
@@ -491,6 +495,12 @@ consteval auto make_static_assert_message_from_source() {
         }
     }
 
+    // The capacity above comes from a bound rather than a measurement, so an
+    // overflow means the bound is wrong. Truncating would cut the text that
+    // explains the error, so fail the compile instead.
+    if (message.overflowed) {
+        diagnostic_message_overflowed();
+    }
     return message;
 }
 
