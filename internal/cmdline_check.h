@@ -58,6 +58,9 @@ constexpr ParseStatus check_choice_default(
         return is_valid_default(option.default_value);
     }
 
+    // Sized assuming every byte is a comma, since we can't count them in a
+    // constexpr way. The list is local so the extra space just costs stack and
+    // nothing else.
     auto values = maybe_split<M + 1>(spec.source, option.default_value, true);
     for (size_t i = 0; i < values.count; ++i) {
         if (auto check = is_valid_default(values.values[i]); !check) {

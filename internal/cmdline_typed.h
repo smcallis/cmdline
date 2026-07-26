@@ -62,33 +62,48 @@ constexpr bool value_parses(
     return Type::parse(std::string_view(text.data(), count)).has_value();
 }
 
-// Scans default value ranges and returns the first one rejected by Type at
-// compile time. An absent range means every value parsed successfully or
-// compile-time parsing was not available for the type.
+// Scans default value ranges and returns the first one Type rejects at compile
+// time. An absent range means every value parsed, or that the type has no
+// constexpr parse to ask.
+//
+// One constexpr call covers the whole list, since a check per value would be
+// quadratic in complexity. Those checks were a fold expression, which clang
+// also refuses past 256 terms.
+//
+// We ask whether the whole scan is constexpr-callable rather than each value,
+// since a user's parse only has to work in a constant expression for the values
+// it is handed. A failure path that reads something non-constant is legal, and
+// calling such a parse from a consteval function is a hard error instead of a
+// fallback. Failing the concept check just defers this type's defaults to
+// runtime.
 template <SpecType Type, typename Spec, auto kValues, bool kUnescape>
 consteval TextRange invalid_typed_default() {
-    TextRange invalid;
-    auto scan = [&]<size_t... kIndexes>(std::index_sequence<kIndexes...>) {
-        auto check = [&]<size_t kIndex> {
-            if (!invalid) {
-                constexpr auto parses = [] {
-                    return value_parses<Type, Spec::raw.source.size()>(
-                        Spec::raw.source, kValues.values[kIndex], kUnescape);
-                };
-
-                if constexpr (ConstexprInvocable<parses>) {
-                    if constexpr (!parses()) {
-                        invalid = kValues.values[kIndex];
-                    }
+    if constexpr (kValues.count == 0) {
+        return {};
+    } else {
+        // Returns the index of the first value the parser rejects, or the count
+        // when every one is accepted.
+        constexpr auto first_invalid = [] {
+            for (size_t index = 0; index < kValues.count; ++index) {
+                if (!value_parses<Type, Spec::raw.source.size()>(
+                        Spec::raw.source, kValues.values[index], kUnescape)) {
+                    return index;
                 }
             }
+            return kValues.count;
         };
 
-        (check.template operator()<kIndexes>(), ...);
-    };
-
-    scan(std::make_index_sequence<kValues.count>{});
-    return invalid;
+        if constexpr (!ConstexprInvocable<first_invalid>) {
+            return {};
+        } else {
+            constexpr size_t kFirst = first_invalid();
+            if constexpr (kFirst != kValues.count) {
+                return kValues.values[kFirst];
+            } else {
+                return {};
+            }
+        }
+    }
 }
 
 // Builds an empty parsed spec for the unreachable branch after fail.
@@ -278,9 +293,9 @@ struct TypedSpecImpl {
         if constexpr (opt.default_value && opt.value_type == ValueType::kType) {
             constexpr bool split_defaults = opt.keeps_all();
 
-            constexpr auto default_values =
-                maybe_split<opt.default_value.size + 1>(
-                    raw.source, opt.default_value, split_defaults);
+            constexpr auto default_values = maybe_split<split_count(
+                raw.source, opt.default_value, split_defaults)>(
+                raw.source, opt.default_value, split_defaults);
 
             constexpr TextRange invalid = invalid_typed_default<
                 Type, TypedSpecImpl, default_values, opt.default_quoted>();

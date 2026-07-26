@@ -2905,6 +2905,23 @@ TEST(CmdlineTest, PartiallyConstexprTypesDeferDefaultCheckingToRuntime) {
     EXPECT_EQ(good->opt<"--num">(), (std::vector<int>{1, 1}));
 }
 
+TEST(CmdlineTest, LongDefaultListsCompileAndParse) {
+    // Sizing the split list from the worst case of every byte being a comma is
+    // quadratic, and checking each value through a fold expands one term per
+    // value, which clang refuses past 256. 300 values is the smallest round
+    // number past that limit.
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --num=<int>+  Numbers. [default: 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    )">(1, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--num">().size(), 300u);
+    EXPECT_EQ(parsed->opt<"--num">().front(), 1);
+}
+
 TEST(CmdlineTest, SwitchCountsStopAtTheCap) {
     // One argv token drives the count by its own length, so the counter is
     // bounded by input rather than by anything in the spec.
