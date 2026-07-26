@@ -236,7 +236,7 @@ namespace cmd {
 //   Positional arguments are accessed by bare name with `arg<"name">()`.
 //   Options and switches are accessed by their command-line spelling with
 //   `opt<"--long">()` or `opt<"-s">()`. `set<"--long">()` and `set<"-s">()`
-//   return whether that option was present on argv or in a response file. If an
+//   return whether that option was present on argv. If an
 //   option has a long and short name either is acceptable to use, both variants
 //   return the same value. Accessor names are checked at compile time.
 //
@@ -266,22 +266,6 @@ namespace cmd {
 //   remaining tokens become positional arguments. A bare `-` is a positional
 //   argument, so input and output files can use it to mean stdin or stdout.
 //
-//   Response files follow GCC behavior. An argv token like `@args.rsp` is
-//   replaced by whitespace-separated tokens read from that file. Single quotes,
-//   double quotes, and backslash escapes can preserve whitespace or include
-//   special characters. Response files may refer to other response files. If a
-//   response file cannot be read, the original `@file` token is left unchanged.
-//   Expansion stops at `--`, so a token after it keeps its literal `@` text.
-//   Files that are not regular files, and files past an internal size budget,
-//   count as unreadable so an untrusted path cannot stall or exhaust a program.
-//
-//
-//   A dash followed by a digit is always a value. That covers negative numbers
-//   such as `-5` and `-.5`, and it covers `-0day` and `-5=hello` too, since no
-//   option name may begin with a digit and so none of them could name one.
-//   Every other unknown option is an error. Short switches may be grouped as
-//   `-abc`, but a short switch block may not contain a value-taking option.
-//   Short value options accept `-o=value`, but not `-ovalue`.
 //   Generated usage preserves declaration order. It is colorized when written
 //   to a TTY. Set FORCE_COLOR to force color output. Set NO_COLOR to disable
 //   color output, which always wins over FORCE_COLOR.

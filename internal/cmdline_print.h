@@ -38,8 +38,6 @@ inline bool color_enabled(FILE* file) {
 
 // Holds a printable command line and a caret column within it.
 struct CmdlineContext {
-    std::string source_name;
-    size_t source_row = 0;
     std::string line;
     size_t column = 0;
 };
@@ -189,24 +187,22 @@ inline CmdlineContext trim_cmdline_context(CmdlineContext context) {
 }
 
 // Takes an error plus the original argv array and builds the single context
-// line used by runtime diagnostics. Source-line errors, such as environment and
-// default value warnings, bypass argv reconstruction and use their stored line
-// and column directly.
+// line used by runtime diagnostics. Values that never appeared on the command
+// line, such as environment and default values, bypass argv reconstruction and
+// use their stored line and column directly.
 inline CmdlineContext make_cmdline_context(
     const CmdlineError& error, int argc, const char* const argv[]) {
     const ValueLocation& location = error.location;
     if (!location.source_line().empty()) {
-        // Response file and environment text reaches here unquoted, so it is
-        // escaped the same way an argv token would be and the caret offset is
-        // remapped through the escaping.
+        // Environment and default text reaches here unquoted, so it is escaped
+        // the same way an argv token would be and the caret offset is remapped
+        // through the escaping.
         const QuotedArgvToken line =
             escape_control_text(location.source_line(), location.source_column);
         return trim_cmdline_context(
             CmdlineContext{
-                .source_name = escaped(location.source_name),
-                .source_row  = location.source_row,
-                .line        = line.text,
-                .column      = line.offset,
+                .line   = line.text,
+                .column = line.offset,
             });
     }
 
@@ -284,17 +280,6 @@ inline void append_cmdline_context(
     if (context.line.empty()) {
         append_diagnostic_prefix(output, faces, color);
         return;
-    }
-
-    if (!context.source_name.empty()) {
-        append_diagnostic_prefix(output, faces, color);
-        output +=
-            styled(find_face(faces, context_face), context.source_name, color);
-        if (context.source_row != 0) {
-            output +=
-                fmt::format(":{}:{}", context.source_row, context.column + 1);
-        }
-        output += "\n";
     }
 
     append_diagnostic_prefix(output, faces, color);

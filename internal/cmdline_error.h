@@ -235,10 +235,9 @@ struct TypeConversionError {
 // Identifies where an option or argument value came from.
 enum class ValueOrigin {
     kUnknown = 0,
-    kArgv,          // Originated in the argv string.
-    kResponseFile,  // Originated in a response file.
-    kEnvironment,   // Originated in an environment variable.
-    kDefault,       // Originated from a default tag.
+    kArgv,         // Originated in the argv string.
+    kEnvironment,  // Originated in an environment variable.
+    kDefault,      // Originated from a default tag.
 };
 
 // Records value provenance and caret placement for runtime diagnostics. Values
@@ -246,17 +245,16 @@ enum class ValueOrigin {
 // environment values, and default values carry source lines that can be printed
 // directly.
 struct ValueLocation {
-    ValueOrigin origin      = ValueOrigin::kUnknown;
-    bool has_location       = false;
-    size_t argument_index   = 0;
-    size_t argument_offset  = 0;
-    std::string source_name = {};
-    size_t source_row       = 0;
-    size_t source_column    = 0;
+    ValueOrigin origin     = ValueOrigin::kUnknown;
+    bool has_location      = false;
+    size_t argument_index  = 0;
+    size_t argument_offset = 0;
+    size_t source_column   = 0;
 
-    // The source line is shared rather than copied because every token on one
-    // response-file line carries the same text, and a line holding thousands of
-    // tokens would otherwise be stored thousands of times.
+    // A synthesized line for a value that never appeared on the command line,
+    // such as "NAME=value" for an environment variable. It is shared rather
+    // than copied because one variable can supply several values, each of which
+    // carries a location naming the same line.
     std::shared_ptr<const std::string> source_text = {};
 
     // Returns the source line, which is empty for values that came from argv.
@@ -272,20 +270,6 @@ struct ValueLocation {
             .has_location    = true,
             .argument_index  = index,
             .argument_offset = offset,
-        };
-    }
-
-    // Builds a source location for one response file token.
-    static ValueLocation response_file(
-        std::string_view name, size_t row,
-        std::shared_ptr<const std::string> line, size_t column) {
-        return {
-            .origin        = ValueOrigin::kResponseFile,
-            .has_location  = true,
-            .source_name   = std::string(name),
-            .source_row    = row,
-            .source_column = column,
-            .source_text   = std::move(line),
         };
     }
 

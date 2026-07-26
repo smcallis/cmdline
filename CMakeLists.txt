@@ -56,7 +56,6 @@ set(
     internal/cmdline_check.h
     internal/cmdline_error.h
     internal/cmdline_faces.h
-    internal/cmdline_files.h
     internal/cmdline_match.h
     internal/cmdline_model.h
     internal/cmdline_parse.h
@@ -75,8 +74,7 @@ set(
     tests/compile_fail/unknown_option_accessor.cc
     tests/compile_fail/uint_invalid_default.cc
     tests/fuzz/fuzz_argv.cc
-    tests/fuzz/fuzz_diagnostics.cc
-    tests/fuzz/fuzz_response_tokens.cc)
+    tests/fuzz/fuzz_diagnostics.cc)
 
 find_program(CLANG_FORMAT_EXE NAMES clang-format-20)
 
@@ -133,7 +131,7 @@ if(CMDLINE_BUILD_FUZZERS)
         message(FATAL_ERROR "CMDLINE_BUILD_FUZZERS requires clang for libFuzzer")
     endif()
 
-    foreach(fuzz_name IN ITEMS diagnostics argv response_tokens)
+    foreach(fuzz_name IN ITEMS diagnostics argv)
         add_executable(fuzz_${fuzz_name} tests/fuzz/fuzz_${fuzz_name}.cc)
         target_link_libraries(fuzz_${fuzz_name} PRIVATE cmdline)
         target_compile_options(

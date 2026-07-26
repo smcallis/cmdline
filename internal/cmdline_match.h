@@ -17,7 +17,6 @@
 
 #include "cmdline_error.h"
 #include "cmdline_faces.h"
-#include "cmdline_files.h"
 #include "cmdline_model.h"
 #include "cmdline_parse.h"
 #include "cmdline_print.h"
@@ -79,9 +78,44 @@ inline std::vector<std::string> fallback_values(
     return {std::string(text)};
 }
 
-// Returns whether a value was supplied by argv or a response file.
+// Returns whether a value was supplied on the command line rather than coming
+// from an environment variable or a default.
 inline bool is_command_line_value(ValueOrigin origin) {
-    return origin == ValueOrigin::kArgv || origin == ValueOrigin::kResponseFile;
+    return origin == ValueOrigin::kArgv;
+}
+
+// Holds one argv token together with the position it occupied.
+//
+// The position is carried rather than inferred, because a null entry is dropped
+// and a token's place in the list is then not its argv index. Diagnostics point
+// at the command line by index, so they need the original.
+struct ArgvToken {
+    std::string text;
+    size_t index = 0;
+};
+
+// Copies argv into owned tokens.
+//
+// Slot zero is kept even when null, because the matcher starts past it and
+// dropping it would shift every later token down and silently discard the first
+// real argument. execve permits a null argv[0], so this is reachable.
+inline std::vector<ArgvToken> argv_tokens(int argc, const char* const argv[]) {
+    std::vector<ArgvToken> tokens;
+    if (argc <= 0 || argv == nullptr) {
+        return tokens;
+    }
+
+    tokens.reserve(static_cast<size_t>(argc));
+    for (int index = 0; index < argc; ++index) {
+        if (argv[index] == nullptr && index != 0) {
+            continue;
+        }
+
+        tokens.push_back(
+            {argv[index] == nullptr ? "" : argv[index],
+             static_cast<size_t>(index)});
+    }
+    return tokens;
 }
 
 // Returns the user-facing source name for one option value.
@@ -127,13 +161,12 @@ inline std::string short_option_token(char name) {
     return {'-', name};
 }
 
-// Walks expanded argv tokens while preserving source locations for
-// diagnostics. Response files have already been tokenized, so this cursor only
-// needs peek, drop, and location helpers.
+// Walks argv tokens while preserving source locations for diagnostics. This
+// cursor only needs peek, drop, and location helpers.
 class Argv {
  public:
-    // Stores the expanded token span and starts at the first user argument.
-    explicit Argv(std::span<const ResponseToken> tokens) : _tokens(tokens) {}
+    // Stores the token span and starts at the first user argument.
+    explicit Argv(std::span<const ArgvToken> tokens) : _tokens(tokens) {}
 
     // Returns whether no user tokens remain.
     bool done() const { return _index >= _tokens.size(); }
@@ -152,7 +185,7 @@ class Argv {
         if (!has(offset)) {
             return {};
         }
-        return _tokens[_index + static_cast<size_t>(offset)].value;
+        return _tokens[_index + static_cast<size_t>(offset)].text;
     }
 
     // Returns the source location for the current token plus `offset`.
@@ -160,7 +193,8 @@ class Argv {
         if (!has(offset)) {
             return {};
         }
-        return _tokens[_index + static_cast<size_t>(offset)].location;
+        return ValueLocation::argv(
+            _tokens[_index + static_cast<size_t>(offset)].index);
     }
 
     // Returns the source location for the current token plus a caret offset.
@@ -172,7 +206,7 @@ class Argv {
     void drop(int count = 1) { _index += count; }
 
  private:
-    std::span<const ResponseToken> _tokens;
+    std::span<const ArgvToken> _tokens;
     size_t _index = 1;
 };
 
@@ -253,7 +287,7 @@ class Invocation {
         int argc, const char* const argv[],
         std::span<const UsageFace> faces = {}) {
         Invocation cmdline(program_name(argc, argv), faces);
-        cmdline._tokens = expand_response_files(argc, argv);
+        cmdline._tokens = argv_tokens(argc, argv);
 
         // Help outranks any parse error, so it is looked for before matching
         // starts. The scan consults the option table so that a token standing
@@ -983,7 +1017,7 @@ class Invocation {
     // help switch.
     bool tokens_request_help() const {
         for (size_t index = 1; index < _tokens.size(); ++index) {
-            std::string_view token(_tokens[index].value);
+            std::string_view token(_tokens[index].text);
             if (token == "--") {
                 return false;
             }
@@ -1046,8 +1080,8 @@ class Invocation {
     // Runtime formatting policy and raw parse state.
     FaceMap _faces;
     RawCmdline _raw;
-    std::vector<ResponseToken> _tokens;
-    Argv _argv{std::span<const ResponseToken>{}};
+    std::vector<ArgvToken> _tokens;
+    Argv _argv{std::span<const ArgvToken>{}};
 
     // Typed accessor storage filled after raw matching succeeds.
     ArgDataTuple _arg_data;
