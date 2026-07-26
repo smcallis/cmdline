@@ -99,6 +99,14 @@ inline bool is_response_space(char ch) {
            ch == '\f';
 }
 
+// Reports one response-file read. `consumed` counts the bytes taken from the
+// file even when `text` is empty, so a caller can charge work that produced
+// nothing.
+struct ResponseRead {
+    std::optional<std::string> text = {};
+    size_t consumed                 = 0;
+};
+
 // Reads a response file, or returns empty when it is unreadable, is not a
 // regular file, or runs past `budget` bytes.
 //
@@ -106,19 +114,19 @@ inline bool is_response_space(char ch) {
 // arguments, so the descriptor is opened without blocking and its type is
 // checked before a single byte is read. A FIFO would otherwise wait forever for
 // a writer, and a character device such as /dev/zero would never reach an end.
-inline std::optional<std::string> read_response_file(
-    std::string_view path, size_t budget) {
+inline ResponseRead read_response_file(std::string_view path, size_t budget) {
+    ResponseRead result;
     const std::string filename(path);
     const int descriptor =
         ::open(filename.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (descriptor < 0) {
-        return {};
+        return result;
     }
 
     struct stat info = {};
     if (::fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode)) {
         ::close(descriptor);
-        return {};
+        return result;
     }
 
     // One byte past the budget is read so that a file which does not fit can be
@@ -146,10 +154,15 @@ inline std::optional<std::string> read_response_file(
     }
 
     ::close(descriptor);
-    if (!ok || text.size() > budget) {
-        return {};
+
+    // Consumption is reported even when the read is rejected. A rejected read
+    // still cost the time to perform, so leaving it uncharged would let a
+    // caller repeat it until some other limit happened to bite.
+    result.consumed = text.size();
+    if (ok && text.size() <= budget) {
+        result.text = std::move(text);
     }
-    return text;
+    return result;
 }
 
 // Skips whitespace between response file tokens.
@@ -237,7 +250,11 @@ struct ResponseExpansion {
     }
 
     // Returns how many more bytes may be read.
-    size_t byte_budget() const { return kMaxResponseBytes - bytes; }
+    // Saturates rather than wrapping, because a rejected read is charged its
+    // full size and can push the total one byte past the cap.
+    size_t byte_budget() const {
+        return bytes < kMaxResponseBytes ? kMaxResponseBytes - bytes : 0;
+    }
 };
 
 // Expands one token, recursing into response files when the token starts '@'.
@@ -286,11 +303,11 @@ inline void append_expanded_response_token(
             // The read is charged to the budget whether or not it yields any
             // tokens, so a tree of empty files cannot expand for free.
             ++state.files;
-            if (std::optional<std::string> text =
-                    read_response_file(path, state.byte_budget())) {
-                state.bytes += text->size();
+            ResponseRead read = read_response_file(path, state.byte_budget());
+            state.bytes += read.consumed;
+            if (read.text) {
                 state.open.emplace_back(path);
-                append_response_file_tokens(state, path, *text, depth);
+                append_response_file_tokens(state, path, *read.text, depth);
                 state.open.pop_back();
                 return;
             }

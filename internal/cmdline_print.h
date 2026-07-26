@@ -789,3 +789,22 @@ inline void print_usage(
 }
 
 }  // namespace cmd::internal
+
+namespace cmd {
+
+// Formats a full runtime diagnostic: the error label, the reconstructed command
+// line, a caret under the offending value, and the message.
+//
+// Callers that use try_parse_cmdline get an error rather than a printed
+// diagnostic, so this is how they render the same output parse_cmdline would
+// have. Styling follows `target`, since whether color helps depends on where
+// the text is going rather than on the error.
+inline std::string format_cmdline_error(
+    const CmdlineError& error, int argc, const char* const argv[],
+    std::span<const UsageFace> faces = {}, FILE* target = stderr) {
+    return internal::format_cmdline_error(
+        error, argc, argv, internal::default_faces(faces),
+        internal::color_enabled(target));
+}
+
+}  // namespace cmd

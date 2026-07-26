@@ -546,6 +546,27 @@ TEST(CmdlineTest, ResponseFilesWithEmptyLeavesAreBounded) {
     EXPECT_TRUE(parsed->arg<"values">().empty());
 }
 
+TEST(CmdlineTest, OverBudgetResponseFilesAreChargedToTheBudget) {
+    // A rejected read still costs the work of performing it. Charging only
+    // successful reads let one oversized file be re-read until the unrelated
+    // file cap happened to bite, thousands of times over.
+    ResponseFile oversized(std::string(kMaxResponseBytes + 1, 'x'));
+    ResponseFile ordinary("value");
+
+    std::string oversized_token = oversized.argv_token();
+    std::string ordinary_token  = ordinary.argv_token();
+    const char* argv[]          = {
+        "tool", oversized_token.c_str(), ordinary_token.c_str()};
+
+    std::vector<ResponseToken> tokens = expand_response_files(3, argv);
+
+    // The oversized file stays literal, and because its read was charged the
+    // budget is spent, so the ordinary file that follows is left alone too.
+    ASSERT_EQ(tokens.size(), 3u);
+    EXPECT_EQ(tokens[1].value, oversized_token);
+    EXPECT_EQ(tokens[2].value, ordinary_token);
+}
+
 TEST(CmdlineTest, NonRegularResponseFilesRemainLiteralTokens) {
     // A character device never reaches an end and a FIFO blocks until someone
     // writes, so neither may be read at all.
