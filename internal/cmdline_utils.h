@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
 // Provides small standalone constexpr helpers shared by the parser, checker,
 // diagnostics, and runtime.
@@ -716,6 +718,31 @@ constexpr SourceLineRange source_line_context(
     }
 
     return {first, last};
+}
+
+// Invokes `visit` once per index in [kBegin, kEnd), passing each as an
+// integral_constant so the body can use it as a template argument.
+//
+// The expansion is split in half until a run is small enough to unfold, because
+// clang caps a fold expression at 256 terms and a spec can declare more lines
+// than that. Halving keeps both the term count per fold and the recursion depth
+// far below their limits for any spec anyone will write.
+template <size_t kBegin, size_t kEnd, typename Visit>
+constexpr void for_each_index(Visit&& visit) {
+    constexpr size_t kUnfold = 64;
+    constexpr size_t kCount  = kEnd - kBegin;
+
+    if constexpr (kCount == 0) {
+        return;
+    } else if constexpr (kCount <= kUnfold) {
+        [&]<size_t... kOffset>(std::index_sequence<kOffset...>) {
+            (visit(std::integral_constant<size_t, kBegin + kOffset>{}), ...);
+        }(std::make_index_sequence<kCount>{});
+    } else {
+        constexpr size_t kMid = kBegin + kCount / 2;
+        for_each_index<kBegin, kMid>(visit);
+        for_each_index<kMid, kEnd>(visit);
+    }
 }
 
 }  // namespace cmd::internal

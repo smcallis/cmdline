@@ -271,14 +271,13 @@ struct TypedSpecImpl {
     }
 
     // Validates all option defaults that need resolved type metadata.
-    template <size_t... Index>
-    static consteval bool validate_defaults(std::index_sequence<Index...>) {
-        (validate_opt_default<Index>(), ...);
+    static consteval bool validate_defaults() {
+        for_each_index<0, nopt>(
+            [](auto index) { validate_opt_default<index>(); });
         return true;
     }
 
-    static constexpr bool defaults_valid =
-        validate_defaults(std::make_index_sequence<nopt>{});
+    static constexpr bool defaults_valid = validate_defaults();
 
     // Represents a fixed positional argument as either one required value or
     // an optional value.

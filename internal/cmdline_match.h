@@ -329,7 +329,7 @@ class Invocation {
     // spellings for runtime matching.
     Invocation(std::string program, std::span<const UsageFace> faces)
         : _program(std::move(program)), _faces(default_faces(faces)) {
-        add_lines(std::make_index_sequence<Spec::nline>{});
+        add_lines();
         index_options();
         _raw.args.resize(_args.size());
         _raw.opts.resize(_opts.size());
@@ -560,40 +560,52 @@ class Invocation {
         return option;
     }
 
-    // Adds one compile-time checked line to the runtime representation. Lines
-    // preserve declaration order because usage output follows the user's spec.
-    template <size_t kLine>
-    void add_line() {
-        constexpr LineSpec line = Spec::raw.lines[kLine];
-        if constexpr (line.type == LineType::kBlank) {
-            _lines.push_back(SpecLine::make_blank());
+    // Builds the runtime representation of every declared line.
+    //
+    // Only argument and option lines need their index at compile time, to reach
+    // the type resolved for them, so those two are expanded per declaration and
+    // the lines themselves are walked at runtime. A spec is mostly prose, and
+    // prose costs no instantiations this way.
+    void add_lines() {
+        _args.resize(Spec::narg);
+        _opts.resize(Spec::nopt);
 
-        } else if constexpr (line.type == LineType::kHeading) {
-            _lines.push_back(
-                SpecLine::make_heading(to_string(line.text), line.indent));
+        for_each_index<0, Spec::narg>(
+            [this](auto index) { _args[index] = make_arg<index>(); });
+        for_each_index<0, Spec::nopt>(
+            [this](auto index) { _opts[index] = make_option<index>(); });
 
-        } else if constexpr (line.type == LineType::kRawText) {
-            _lines.push_back(
-                SpecLine::make_raw_text(to_string(line.text), line.indent));
+        // Lines keep declaration order because usage output follows the spec.
+        for (size_t index = 0; index < Spec::nline; ++index) {
+            const LineSpec& line = Spec::raw.lines[index];
+            switch (line.type) {
+                case LineType::kBlank:
+                    _lines.push_back(SpecLine::make_blank());
+                    break;
 
-        } else if constexpr (line.type == LineType::kArg) {
-            PosArg arg = make_arg<line.index>();
-            _args.push_back(arg);
-            _lines.push_back(
-                SpecLine::make_pos_arg(std::move(arg), line.indent));
+                case LineType::kHeading:
+                    _lines.push_back(
+                        SpecLine::make_heading(
+                            to_string(line.text), line.indent));
+                    break;
 
-        } else if constexpr (line.type == LineType::kOption) {
-            Option option = make_option<line.index>();
-            _opts.push_back(option);
-            _lines.push_back(
-                SpecLine::make_option(std::move(option), line.indent));
+                case LineType::kRawText:
+                    _lines.push_back(
+                        SpecLine::make_raw_text(
+                            to_string(line.text), line.indent));
+                    break;
+
+                case LineType::kArg:
+                    _lines.push_back(
+                        SpecLine::make_pos_arg(_args[line.index], line.indent));
+                    break;
+
+                case LineType::kOption:
+                    _lines.push_back(
+                        SpecLine::make_option(_opts[line.index], line.indent));
+                    break;
+            }
         }
-    }
-
-    // Adds all compile-time checked lines to the runtime representation.
-    template <size_t... Lines>
-    void add_lines(std::index_sequence<Lines...>) {
-        (add_line<Lines>(), ...);
     }
 
     // Builds a runtime error that points at an argv token or the line end.

@@ -3091,6 +3091,54 @@ TEST(CmdlineTest, PartiallyConstexprTypesDeferDefaultCheckingToRuntime) {
     EXPECT_EQ(good->opt<"--num">(), (std::vector<int>{1, 1}));
 }
 
+// Builds a spec of `kCount` prose lines by doubling a one-line block.
+template <FixedString kBlock, size_t kCount>
+consteval auto repeated_lines() {
+    if constexpr (kCount == 1) {
+        return kBlock;
+    } else {
+        constexpr auto half = repeated_lines<kBlock, kCount / 2>();
+        constexpr auto both = join_specs<half, half>();
+        if constexpr (kCount % 2 == 0) {
+            return both;
+        } else {
+            return join_specs<both, kBlock>();
+        }
+    }
+}
+
+TEST(CmdlineTest, LongSpecsCompileAndParse) {
+    // Expanding one term per line capped a spec at what clang accepts in a fold
+    // expression, which is 256. Prose is most of a long spec, so 300 lines of
+    // it is the case to hold: only the declarations below need a term each.
+    constexpr auto kLongSpec = join_specs<
+        repeated_lines<"      A note about what this tool does.\n", 300>(),
+        R"(
+        _Arguments
+          <input>  A value.
+
+        _Options
+          --tag=<int>+  Tags.
+    )">();
+
+    const char* argv[] = {"tool", "in.txt", "--tag=7"};
+
+    auto parsed = try_parse_cmdline<kLongSpec>(3, argv);
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->arg<"input">(), "in.txt");
+    ASSERT_EQ(parsed->opt<"--tag">().size(), 1u);
+    EXPECT_EQ(parsed->opt<"--tag">().front(), 7);
+
+    // The prose survives into usage output, all 300 lines of it.
+    const std::string help = strip_ansi(rendered_usage<kLongSpec>("tool"));
+    size_t notes           = 0;
+    for (size_t at = help.find("A note about"); at != std::string::npos;
+         at        = help.find("A note about", at + 1)) {
+        ++notes;
+    }
+    EXPECT_EQ(notes, 300u);
+}
+
 TEST(CmdlineTest, LongDefaultListsCompileAndParse) {
     // Sizing the split list from the worst case of every byte being a comma is
     // quadratic, and checking each value through a fold expands one term per
