@@ -230,13 +230,28 @@ struct ParsedSpec {
         return arg.name.view(source);
     }
 
-    // Returns the type name for one option value.
+    // Returns the type name for one option value, which is also the placeholder
+    // the spec wrote, since a `<type>` is the only syntax that sets value_name.
+    // That is why usage can style an option's value under this one name.
     constexpr std::string_view opt_type_name(size_t index) const {
         const OptSpec& option = opts[index];
         if (option.takes_value && option.value_type == ValueType::kType) {
             return option.value_name.view(source);
         }
         return kDefaultTypeName;
+    }
+
+    // Returns whether every option carries a written value name exactly when
+    // its value type says one was written.
+    constexpr bool value_names_agree_with_types() const {
+        for (size_t i = 0; i < nopt; ++i) {
+            const bool written = static_cast<bool>(opts[i].value_name);
+            if (written != (opts[i].value_type == ValueType::kType)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 };
 

@@ -1168,6 +1168,46 @@ TEST(CmdlineParserTest, KeepsStringOptionDescriptionAfterEquals) {
     EXPECT_EQ(spec->opts[0].description.view(spec->source), "Access token.");
 }
 
+// A written `<type>` is the only syntax that sets an option's value name, which
+// is what lets usage style an option's value under its type name. Every option
+// shape appears here, since one that set a value name without a `<type>`, or a
+// typed one that left it empty, would break that.
+TEST(CmdlineParserTest, ValueNamesAppearExactlyOnTypedOptions) {
+    constexpr auto spec = parse_spec<R"(
+        _Options
+          --typed=<int>        A written type.
+          --plain=             An untyped value.
+          --mode=[fast|slow]   A choice list.
+          --repeat=<name>+     A repeated typed value.
+          --first=<id><        A first-only typed value.
+          --last=<path>>       A last-only typed value.
+          --toggle/-t          A switch with no value.
+          --verbose/-v+        A counting switch.
+          --watch>             A toggleable switch.
+    )">();
+
+    static_assert(parse_spec<R"(
+        _Options
+          --typed=<int>       A written type.
+          --plain=            An untyped value.
+          --mode=[fast|slow]  A choice list.
+          --toggle/-t         A switch with no value.
+    )">()
+                      ->value_names_agree_with_types());
+
+    ASSERT_TRUE(spec.has_value());
+    EXPECT_TRUE(spec->value_names_agree_with_types());
+    // A written type reads back, and every shape without one reports the
+    // default, whatever its repeat marker.
+    EXPECT_EQ(spec->opt_type_name(0), "int");             // --typed=<int>
+    EXPECT_EQ(spec->opt_type_name(3), "name");            // --repeat=<name>+
+    EXPECT_EQ(spec->opt_type_name(5), "path");            // --last=<path>>
+    EXPECT_EQ(spec->opt_type_name(1), kDefaultTypeName);  // --plain=
+    EXPECT_EQ(spec->opt_type_name(2), kDefaultTypeName);  // --mode=[fast|slow]
+    EXPECT_EQ(spec->opt_type_name(6), kDefaultTypeName);  // --toggle/-t
+    EXPECT_EQ(spec->opt_type_name(8), kDefaultTypeName);  // --watch>
+}
+
 }  // namespace
 
 }  // namespace cmd
