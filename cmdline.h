@@ -166,9 +166,8 @@ namespace cmd {
 //     `--token=[required]` would have two readings. It has one: the choice
 //     grammar binds first, so that is a value option accepting the single
 //     value `required`. Write `--token=  Token. [required]` for the tag.
-//     Anything else glued to the end of a declaration is rejected too, because
-//     a typo such as a missing `=` would otherwise be absorbed into the
-//     description and change what the option means:
+//
+//     The supported tags are:
 //
 //       `[default: value]`  Default value
 //       `[env: NAME]`       Environment variable fallback
@@ -176,8 +175,10 @@ namespace cmd {
 //       `[hidden]`          Hide from generated help
 //
 //     `default`, `env`, and `required` are valid only on value-taking options.
-//     Tags are an option grammar and are rejected on positional arguments.
-//     Empty default values and empty environment names are rejected.
+//     Empty default values and empty environment names are rejected. Anything
+//     other than a tag glued to the end of a declaration is rejected as well,
+//     because a typo such as a missing `=` would otherwise be absorbed into the
+//     description and change what the option means.
 //
 //     Tags are an option grammar, so a positional argument line rejects any
 //     unescaped `[` that would open one. The check is deliberately blunt: it
@@ -204,7 +205,10 @@ namespace cmd {
 //
 //   If `-h`, `--help`, or a grouped short-switch block containing `h` is given
 //   before `--` at runtime, the usage string is printed and the program is
-//   exited with a success status.
+//   exited with a success status. A block asks for help only when every other
+//   letter in it names a declared valueless switch, so `-ah` prints usage while
+//   `-hz` is an unknown option. Without that rule a typo containing an `h`
+//   would turn a hard error into a success a calling script cannot detect.
 //
 //   The generated help output includes a built-in `--help/-h` line. Declare a
 //   plain `--help`, `-h`, or `--help/-h` switch yourself to control where that
@@ -236,9 +240,9 @@ namespace cmd {
 //   Positional arguments are accessed by bare name with `arg<"name">()`.
 //   Options and switches are accessed by their command-line spelling with
 //   `opt<"--long">()` or `opt<"-s">()`. `set<"--long">()` and `set<"-s">()`
-//   return whether that option was present on argv. If an
-//   option has a long and short name either is acceptable to use, both variants
-//   return the same value. Accessor names are checked at compile time.
+//   return whether that option was present on argv. If an option has a long and
+//   short name either is acceptable to use, both variants return the same
+//   value. Accessor names are checked at compile time.
 //
 //   Accessors return const references to stored values.
 //     - Positional arguments return `T`.
@@ -265,6 +269,13 @@ namespace cmd {
 //   with `-` or is exactly `--`. Otherwise, `--` stops option parsing and all
 //   remaining tokens become positional arguments. A bare `-` is a positional
 //   argument, so input and output files can use it to mean stdin or stdout.
+//
+//   A dash followed by a digit is always a value. That covers negative numbers
+//   such as `-5` and `-.5`, and it covers `-0day` and `-5=hello` too, since no
+//   option name may begin with a digit and so none of them could name one.
+//   Every other unknown option is an error. Short switches may be grouped as
+//   `-abc`, but a short switch block may not contain a value-taking option.
+//   Short value options accept `-o=value`, but not `-ovalue`.
 //
 //   Generated usage preserves declaration order. It is colorized when written
 //   to a TTY. Set FORCE_COLOR to force color output. Set NO_COLOR to disable

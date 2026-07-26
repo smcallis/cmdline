@@ -249,9 +249,7 @@ last-only switches, but they do not get a negative form.
 
 ## Tags
 
-Tags are metadata blocks at the end of an option description. They are an
-option grammar, so writing one on a positional argument is a spec error rather
-than description text that silently does nothing.
+Tags are metadata blocks at the end of an option description.
 
 ```text
 --config=  Config file [env: CONFIG_PATH] [default: config.json]
@@ -336,8 +334,8 @@ Accessor return types are derived from the spec:
 - Counting switches return `int`.
 
 `set<"--long">()` and `set<"-s">()` report whether an option was present on
-argv. This is useful when an option has a default but the
-program still needs to know whether the user explicitly set it.
+argv. This is useful when an option has a default but the program still needs
+to know whether the user explicitly set it.
 
 Value-taking options consume the next token greedily, even if it begins with
 `-` or is exactly `--`. Otherwise, `--` stops option parsing and all remaining
