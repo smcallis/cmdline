@@ -189,9 +189,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
     // The first byte picks a caret position spread across the input so the
     // trim window opens at every alignment relative to a character boundary.
+    //
+    // The range runs one past the end on purpose. Scaling into [0, size) never
+    // produced an offset at or beyond the end, so the branches that place a
+    // caret after the last character were never reached, and those are exactly
+    // the ones that report a value the command line stopped short of.
     const size_t selector = data[0];
     std::string_view text(reinterpret_cast<const char*>(data) + 1, size - 1);
-    const size_t offset = text.empty() ? 0 : selector * text.size() / 256;
+    const size_t offset = selector * (text.size() + 1) / 256;
 
     check_decode(text);
     check_quote(text, offset);

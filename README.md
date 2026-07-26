@@ -112,9 +112,9 @@ next to `cmdline.h`.
 
 ### Fuzzing
 
-The parsing and diagnostic paths have libFuzzer targets that assert invariants
-rather than only watching for crashes, since wrong columns and unbounded work
-are the failures worth catching there:
+Argv parsing and the diagnostic path have libFuzzer targets that assert
+invariants rather than only watching for crashes, since a wrong column or a
+leaked escape sequence is the failure worth catching there:
 
 ```sh
 cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMDLINE_BUILD_FUZZERS=ON

@@ -72,6 +72,49 @@ jobs:
       - name: Test
         run: ctest --test-dir build-${{ matrix.name }} --output-on-failure
 
+  # The fuzzers assert invariants rather than only watching for crashes, so they
+  # are worth running rather than merely compiling. Without this job they can
+  # stop building and nothing notices.
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang-20 \
+            cmake \
+            libfmt-dev \
+            libgtest-dev \
+            ninja-build
+
+      - name: Configure
+        run: >
+          cmake -S . -B build-fuzz -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=clang++-20
+          -DCMAKE_CXX_STANDARD=23
+          -DCMDLINE_BUILD_FUZZERS=ON
+          -DBUILD_TESTING=OFF
+
+      - name: Build fuzzers
+        run: >
+          cmake --build build-fuzz
+          --target fuzz_diagnostics fuzz_argv
+
+      - name: Run fuzzers
+        run: |
+          for target in fuzz_diagnostics fuzz_argv; do
+            echo "::group::$target"
+            ./build-fuzz/"$target" -max_total_time=30 -print_final_stats=1
+            echo "::endgroup::"
+          done
+
   gcc-cxx26:
     name: gcc-cxx26
     runs-on: ubuntu-24.04
