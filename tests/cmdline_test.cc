@@ -263,6 +263,66 @@ size_t final_rail_column(std::string_view output, std::string_view token) {
     return column;
 }
 
+// Returns whether rendered output carries anything that would move the cursor
+// rather than fill a column.
+//
+// This decodes UTF-8 itself rather than calling the library's own predicate. An
+// oracle built from the code under test cannot fail when that code is wrong:
+// the first version of this helper shared its rule with the escaper and so
+// could not see that a C1 control written as two bytes was passing through
+// unescaped.
+//
+// A control here means a code point in [0x00,0x1F], 0x7F, or [0x80,0x9F],
+// however it was encoded. Overlong forms and surrogates count too, since a
+// terminal may decode what this refuses to.
+bool has_control_bytes(std::string_view text) {
+    size_t offset = 0;
+    while (offset < text.size()) {
+        const unsigned char lead = static_cast<unsigned char>(text[offset]);
+
+        size_t length = 1;
+        char32_t code = lead;
+        if (lead >= 0xF0) {
+            length = 4;
+            code   = lead & 0x07;
+        } else if (lead >= 0xE0) {
+            length = 3;
+            code   = lead & 0x0F;
+        } else if (lead >= 0xC0) {
+            length = 2;
+            code   = lead & 0x1F;
+        }
+
+        if (length > 1 && offset + length <= text.size()) {
+            bool complete = true;
+            for (size_t index = 1; index < length; ++index) {
+                const unsigned char byte =
+                    static_cast<unsigned char>(text[offset + index]);
+                if ((byte & 0xC0) != 0x80) {
+                    complete = false;
+                    break;
+                }
+                code = (code << 6) | (byte & 0x3F);
+            }
+
+            if (!complete) {
+                length = 1;
+                code   = lead;
+            }
+        } else if (length > 1) {
+            length = 1;
+            code   = lead;
+        }
+
+        if (code != U'\n' && code < 0xA0 &&
+            (code < 0x20 || code == 0x7F || code >= 0x80)) {
+            return true;
+        }
+        offset += length;
+    }
+    return false;
+}
+
 TEST(CmdlineTest, ParserAcceptsCanonicalSpec) {
     auto parsed      = runtime_cmdline<kSpec>();
     std::string help = strip_ansi(rendered_usage<kSpec>("sync"));
@@ -293,6 +353,29 @@ TEST(CmdlineTest, JoinedSpecsWorkThroughPublicEntryPoint) {
     EXPECT_EQ(parsed->arg<"input">(), "file");
     ASSERT_TRUE(parsed->opt<"--token">());
     EXPECT_EQ(*parsed->opt<"--token">(), "secret");
+}
+
+TEST(CmdlineTest, MaskingCoversOptionsThatTakeNoValue) {
+    // "--flag does not take a value" names only the spelling for the same
+    // reason the unknown-option message does, so the context line has to agree.
+    const char* argv[] = {"tool", "--flag=hunter2", "in"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <first>  First.
+
+        _Options
+          --flag  A switch.
+    )">(3, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(
+        cmdline_error_message(parsed.error()), "--flag does not take a value");
+
+    std::string error = format_cmdline_error(
+        parsed.error(), 3, argv, default_syntax_faces(), false);
+    EXPECT_EQ(error.find("hunter2"), std::string::npos) << error;
+    EXPECT_NE(error.find("--flag=..."), std::string::npos) << error;
 }
 
 TEST(CmdlineTest, UsageFormatsExpectedText) {
@@ -361,6 +444,24 @@ TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
 
     EXPECT_NE(plain.find(" │  Usage: sync.exe"), std::string::npos);
     EXPECT_EQ(plain.find(R"(C:\tools\sync.exe)"), std::string::npos);
+}
+
+TEST(CmdlineTest, UsageEscapesTheProgramName) {
+    // BUGS.md entry 5: execve lets a caller set argv[0] freely, and usage is
+    // the one path that prints it on a successful run. Every diagnostic path
+    // escaped control bytes already; this one trusted the name for being ours.
+    constexpr char kEscape = '\x1b';
+    const std::string attack =
+        std::string("sync") + kEscape + "]0;PWNED\a" + kEscape + "[31m";
+
+    std::string plain = strip_ansi(rendered_usage<R"(
+        _Arguments
+          <input>  Input.
+    )">(attack));
+
+    EXPECT_FALSE(has_control_bytes(plain));
+    EXPECT_NE(plain.find("\\x1b"), std::string::npos);
+    EXPECT_EQ(plain.find("PWNED\a"), std::string::npos);
 }
 
 TEST(CmdlineTest, UsageUsesCustomHelpLineWhenDeclared) {
@@ -1237,15 +1338,90 @@ TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
     EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 12);
 }
 
-// Returns whether rendered output carries a byte that would move the cursor
-// rather than fill a column.
-bool has_control_bytes(std::string_view text) {
-    for (char ch : text) {
-        if (ch != '\n' && is_control_char(ch)) {
-            return true;
-        }
-    }
-    return false;
+TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
+    // BUGS.md entry 6: the message names only the spelling so an inline secret
+    // stays out of it. The context line sits directly above that message and
+    // used to reconstruct the whole token, handing the secret straight back.
+    const char* argv[] = {"tool", "--dbpass=SUPERSECRET", "realinput"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <input>  Input.
+    )">(3, argv);
+
+    ASSERT_FALSE(parsed);
+    std::string error = format_cmdline_error(
+        parsed.error(), 3, argv, default_syntax_faces(), false);
+
+    EXPECT_EQ(error.find("SUPERSECRET"), std::string::npos) << error;
+    EXPECT_NE(error.find("--dbpass=..."), std::string::npos) << error;
+
+    // Tokens that were accepted are the user's own context and stay intact.
+    EXPECT_NE(error.find("realinput"), std::string::npos) << error;
+}
+
+TEST(CmdlineTest, C1ControlBytesAreEscapedWithoutBreakingUtf8) {
+    // BUGS.md entry 7: U+009B is CSI and U+009D is OSC. Both spellings appear
+    // below on purpose. A terminal in UTF-8 mode acts on the encoded pair
+    // C2 9B and discards the bare byte 0x9B, so a byte-level rule escapes the
+    // harmless spelling and lets the dangerous one through. The C1 range is
+    // also where UTF-8 continuation bytes live, so the rule cannot simply
+    // reject the range either without destroying ordinary text.
+    const std::string attack =
+        "--z\x9b"
+        "1m\x9d"
+        "0;x\xc2\x9b"
+        "31m\xc2\x85"
+        "y";
+    const char* argv[] = {"tool", attack.c_str()};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --known  A switch.
+    )">(2, argv);
+
+    ASSERT_FALSE(parsed);
+    std::string error = format_cmdline_error(
+        parsed.error(), 2, argv, default_syntax_faces(), false);
+
+    EXPECT_FALSE(has_control_bytes(error)) << error;
+    EXPECT_EQ(error.find('\x9b'), std::string::npos);
+    EXPECT_EQ(error.find('\x9d'), std::string::npos);
+    EXPECT_NE(error.find("\\x9b"), std::string::npos) << error;
+
+    // The encoded spellings have to be gone as sequences, not merely as bytes.
+    EXPECT_EQ(error.find("\xc2\x9b"), std::string::npos) << error;
+    EXPECT_EQ(error.find("\xc2\x85"), std::string::npos) << error;
+
+    // Overlong forms and surrogates decode to nothing legitimate, so they are
+    // escaped rather than forwarded for a terminal to interpret its own way.
+    const std::string malformed  = "--z\xc0\x80\xe0\x82\x9b\xed\xa0\x80";
+    const char* malformed_argv[] = {"tool", malformed.c_str()};
+
+    auto from_malformed = try_parse_cmdline<R"(
+        _Options
+          --known  A switch.
+    )">(2, malformed_argv);
+    ASSERT_FALSE(from_malformed);
+    EXPECT_FALSE(has_control_bytes(format_cmdline_error(
+        from_malformed.error(), 2, malformed_argv, default_syntax_faces(),
+        false)));
+
+    // The same bytes appearing inside valid sequences are text. Without the
+    // distinction this would render as hex, and the diagnostic's own gutter
+    // would too, since U+2502 is 0xE2 0x94 0x82.
+    const char* utf8_argv[] = {"prog", "日本語", "bad"};
+    CmdlineError utf8_error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "bad"),
+        .location = ValueLocation::argv(2),
+    };
+
+    std::string rendered = format_cmdline_error(
+        utf8_error, 3, utf8_argv, default_syntax_faces(), false);
+    EXPECT_NE(rendered.find("日本語"), std::string::npos) << rendered;
+    EXPECT_NE(rendered.find("│"), std::string::npos) << rendered;
+    EXPECT_FALSE(has_control_bytes(rendered));
 }
 
 TEST(CmdlineTest, DiagnosticsEscapeControlBytesFromEveryOrigin) {
@@ -1285,6 +1461,53 @@ TEST(CmdlineTest, DiagnosticsEscapeControlBytesFromEveryOrigin) {
         EXPECT_FALSE(has_control_bytes(
             format_cmdline_warning(warning, default_syntax_faces(), false)));
     }
+}
+
+TEST(CmdlineTest, EscapingPreservesMultiByteTextOnEveryPath) {
+    // Escaping decides per code point, so text that merely contains a byte in
+    // the C1 range must survive. The obvious cases do not exercise that: a bare
+    // multi-byte token needs no quoting and takes the early return, so the
+    // quoting loop only sees such text when something else forces quoting.
+
+    // argv, quoted because of the space, so the loop runs over the sequences.
+    const char* argv[] = {"tool", "日本 語", "--bogus"};
+    CmdlineError error{
+        .code     = ErrorCode::kUnknown,
+        .info     = subject_info(CmdlineErrorType::kUnknownOption, "--bogus"),
+        .location = ValueLocation::argv(2),
+    };
+
+    std::string rendered =
+        format_cmdline_error(error, 3, argv, default_syntax_faces(), false);
+    EXPECT_NE(rendered.find("日本 語"), std::string::npos) << rendered;
+    EXPECT_FALSE(has_control_bytes(rendered));
+
+    // The program name goes through escaped() rather than the quoting path.
+    std::string usage = strip_ansi(rendered_usage<R"(
+        _Arguments
+          <input>  Input.
+    )">("日本語"));
+    EXPECT_NE(usage.find("日本語"), std::string::npos) << usage;
+
+    // An environment value reaches a warning through escape_control_text.
+    SavedEnv saved("CMDLINE_UTF8_PORT");
+    setenv("CMDLINE_UTF8_PORT", "ポート", 1);
+
+    const char* env_argv[] = {"tool"};
+    auto parsed            = try_parse_cmdline<
+                   R"(
+        _Options
+          --port=<port>  Port. [env: CMDLINE_UTF8_PORT]
+    )",
+                   TypeList<PortType>>(1, env_argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    ASSERT_EQ(parsed->warnings().size(), 1u);
+
+    std::string warning = format_cmdline_warning(
+        parsed->warnings()[0], default_syntax_faces(), false);
+    EXPECT_NE(warning.find("ポート"), std::string::npos) << warning;
+    EXPECT_FALSE(has_control_bytes(warning));
 }
 
 TEST(CmdlineTest, ControlCharactersInTokensAreEscaped) {

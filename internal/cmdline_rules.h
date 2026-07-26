@@ -92,11 +92,23 @@ inline constexpr bool uses_only_help_names(
     return has_any_name && long_ok && short_ok;
 }
 
-// Returns true when a character would move the terminal cursor instead of
+// Returns true when a code point would move the terminal cursor instead of
 // filling one column, which breaks caret alignment if shown literally.
+//
+// The C1 range U+0080 to U+009F is included because U+009B is CSI and U+009D is
+// OSC. This asks about a decoded code point rather than a byte on purpose: a
+// terminal in UTF-8 mode acts on U+009B written as the two bytes C2 9B and
+// discards the bare byte 0x9B, so a byte-level test escapes the harmless
+// spelling and lets the dangerous one through.
+inline constexpr bool is_control_code_point(char32_t code) {
+    return code < 0x20 || code == 0x7F || (code >= 0x80 && code <= 0x9F);
+}
+
+// Returns true when a single byte is a control byte. This is for text already
+// known to be one byte per character; anything decoding UTF-8 should ask
+// is_control_code_point about the code point instead.
 inline constexpr bool is_control_char(char ch) {
-    const unsigned char byte = static_cast<unsigned char>(ch);
-    return byte < 0x20 || byte == 0x7F;
+    return is_control_code_point(static_cast<unsigned char>(ch));
 }
 
 // Returns true when an argv token should be quoted in diagnostics.
@@ -105,8 +117,11 @@ inline constexpr bool needs_cmdline_quote(std::string_view token) {
         return true;
     }
 
-    for (char ch : token) {
-        if (ch == '\'' || is_horizontal_space(ch) || is_control_char(ch)) {
+    size_t offset = 0;
+    while (offset < token.size()) {
+        const char32_t code = decode_utf8(token, offset);
+        if (code == U'\'' || is_control_code_point(code) ||
+            (code < 0x80 && is_horizontal_space(static_cast<char>(code)))) {
             return true;
         }
     }

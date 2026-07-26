@@ -118,7 +118,7 @@ are the failures worth catching there:
 
 ```sh
 cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMDLINE_BUILD_FUZZERS=ON
-cmake --build build-fuzz --target fuzz_diagnostics fuzz_argv fuzz_response_tokens
+cmake --build build-fuzz --target fuzz_diagnostics fuzz_argv
 ./build-fuzz/fuzz_diagnostics -max_total_time=60
 ```
 

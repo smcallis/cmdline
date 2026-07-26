@@ -17,9 +17,12 @@
 #include "cmdline_model.h"
 #include "cmdline_rules.h"
 
-// Contains runtime usage metadata plus printable usage and diagnostic
-// formatting. Compile-time syntax parsing and semantic checks live in
-// cmdline_parse.h and cmdline_check.h.
+// Renders usage text and runtime diagnostics. This is the only layer that
+// knows about terminal color policy, face lookup, and the escaping and column
+// arithmetic that untrusted text needs before it reaches a terminal.
+//
+// The metadata being rendered is owned by cmdline_model.h. Compile-time syntax
+// parsing and semantic checks live in cmdline_parse.h and cmdline_check.h.
 
 namespace cmd::internal {
 
@@ -50,45 +53,60 @@ struct QuotedArgvToken {
     size_t offset = 0;
 };
 
-// Returns a printable spelling for one control character. A literal tab or
+// Returns a printable spelling for one control code point. A literal tab or
 // newline would shift or break the context line, so each is shown as the escape
 // a reader would have typed.
-inline std::string escape_control_char(char ch) {
-    switch (ch) {
-        case '\t': return "\\t";
-        case '\n': return "\\n";
-        case '\r': return "\\r";
-        default:   break;
+//
+// The code point is what is shown, not the bytes that encoded it, so U+009B
+// prints as \x9b whether it arrived as one byte or as the two bytes C2 9B.
+// Every control code point is below U+0100, so two hex digits always suffice.
+inline std::string escape_control_code(char32_t code) {
+    switch (code) {
+        case U'\t': return "\\t";
+        case U'\n': return "\\n";
+        case U'\r': return "\\r";
+        default:    break;
     }
 
     constexpr std::string_view kDigits = "0123456789abcdef";
-    const unsigned char byte           = static_cast<unsigned char>(ch);
-    return std::string("\\x") + kDigits[byte >> 4] + kDigits[byte & 0x0F];
+    return std::string("\\x") + kDigits[(code >> 4) & 0x0F] +
+           kDigits[code & 0x0F];
 }
 
 // Returns text with control characters replaced by printable escapes, along
 // with the offset that `offset` maps to in the result.
 //
 // Every string a diagnostic prints can carry attacker bytes, whether it came
-// from argv, a response file, or the environment. Escaping keeps an embedded
+// from argv or from the environment. Escaping keeps an embedded
 // escape sequence from reaching the terminal and keeps the caret column honest,
 // since a raw control character occupies no width of its own.
 inline QuotedArgvToken escape_control_text(
     std::string_view text, size_t offset) {
     QuotedArgvToken result;
-    for (size_t index = 0; index < text.size(); ++index) {
-        if (index == offset) {
+    bool mapped  = false;
+    size_t index = 0;
+    while (index < text.size()) {
+        if (!mapped && index >= offset) {
             result.offset = result.text.size();
+            mapped        = true;
         }
 
-        if (is_control_char(text[index])) {
-            result.text += escape_control_char(text[index]);
+        // The decision is made on the decoded code point rather than on a
+        // byte. Anything else escapes a C1 control written as one byte while
+        // passing the same control written as two, which is the spelling a
+        // terminal in UTF-8 mode actually acts on. Ordinary text is copied
+        // whole, so a word of Japanese does not turn into hex.
+        size_t next         = index;
+        const char32_t code = decode_utf8(text, next);
+        if (is_control_code_point(code)) {
+            result.text += escape_control_code(code);
         } else {
-            result.text.push_back(text[index]);
+            result.text.append(text, index, next - index);
         }
+        index = next;
     }
 
-    if (offset >= text.size()) {
+    if (!mapped) {
         result.offset = result.text.size();
     }
     return result;
@@ -112,21 +130,30 @@ inline QuotedArgvToken quote_cmdline_token(
 
     QuotedArgvToken result;
     result.text.push_back('\'');
-    for (size_t i = 0; i < token.size(); ++i) {
-        if (i == offset) {
+
+    bool mapped  = false;
+    size_t index = 0;
+    while (index < token.size()) {
+        if (!mapped && index >= offset) {
             result.offset = result.text.size();
+            mapped        = true;
         }
 
-        if (token[i] == '\'') {
+        // Decoded code points for the same reason as escape_control_text: a
+        // control is a control however it was encoded.
+        size_t next         = index;
+        const char32_t code = decode_utf8(token, next);
+        if (code == U'\'') {
             result.text += "'\\''";
-        } else if (is_control_char(token[i])) {
-            result.text += escape_control_char(token[i]);
+        } else if (is_control_code_point(code)) {
+            result.text += escape_control_code(code);
         } else {
-            result.text.push_back(token[i]);
+            result.text.append(token, index, next - index);
         }
+        index = next;
     }
 
-    if (offset == token.size()) {
+    if (!mapped) {
         result.offset = result.text.size();
     }
     result.text.push_back('\'');
@@ -186,17 +213,43 @@ inline CmdlineContext trim_cmdline_context(CmdlineContext context) {
     return context;
 }
 
+// Returns one argv token with any inline option value replaced by an ellipsis.
+//
+// The message for an unknown option deliberately names only the spelling, so
+// that a value such as "--dbpass=hunter2" keeps its secret out of the
+// diagnostic. The context line sits directly above that message and would
+// otherwise reconstruct the whole token and hand the secret back.
+inline std::string mask_inline_value(std::string_view token) {
+    const size_t equals = token.find('=');
+    if (equals == std::string_view::npos) {
+        return std::string(token);
+    }
+    return std::string(token.substr(0, equals + 1)) + "...";
+}
+
+// Returns whether a diagnostic for this error should hide an inline value.
+//
+// Both of these name only the option spelling in their message, precisely
+// because a value attached to them has no legitimate home and may be a secret.
+// The context line sits directly above that message, so it has to agree.
+inline bool masks_inline_value(CmdlineErrorType type) {
+    return type == CmdlineErrorType::kUnknownOption ||
+           type == CmdlineErrorType::kNoValueAllowed;
+}
+
 // Takes an error plus the original argv array and builds the single context
 // line used by runtime diagnostics. Values that never appeared on the command
-// line, such as environment and default values, bypass argv reconstruction and
-// use their stored line and column directly.
+// line, such as environment and default values, carry their own line and use it
+// directly instead of reconstructing argv.
 inline CmdlineContext make_cmdline_context(
     const CmdlineError& error, int argc, const char* const argv[]) {
     const ValueLocation& location = error.location;
     if (!location.source_line().empty()) {
-        // Environment and default text reaches here unquoted, so it is escaped
-        // the same way an argv token would be and the caret offset is remapped
-        // through the escaping.
+        // This text reaches here unquoted, so it is escaped the same way an
+        // argv token would be and the caret offset is remapped through the
+        // escaping. A synthesized line only ever describes an environment
+        // variable or a default, neither of which can carry an inline option
+        // value, so there is nothing here to mask.
         const QuotedArgvToken line =
             escape_control_text(location.source_line(), location.source_column);
         return trim_cmdline_context(
@@ -220,12 +273,21 @@ inline CmdlineContext make_cmdline_context(
         }
 
         QuotedArgvToken token;
+        std::string masked;
         if (argv[index] != nullptr) {
             // argv[0] is shown by its trailing component so the reconstructed
             // command line names the program the same way generated usage does.
             std::string_view text = argv[index];
             if (index == 0) {
                 text = program_basename(text);
+            }
+
+            // Only the token the caret names is masked. Every other token on
+            // the line was accepted and its value is the user's own context.
+            if (masks_inline_value(error.info.type) && location.has_location &&
+                static_cast<size_t>(index) == location.argument_index) {
+                masked = mask_inline_value(text);
+                text   = masked;
             }
 
             token = quote_cmdline_token(text, location.argument_offset);
@@ -302,9 +364,10 @@ namespace cmd {
 // Formats only the message portion of a structured runtime parse error.
 inline std::string cmdline_error_message(const CmdlineError& error) {
     // Values, option spellings, and custom-type reasons all reach this message
-    // straight from argv, a response file, or the environment. Escaping the
-    // whole record once here rather than at each interpolation below means a
-    // field added later cannot quietly put raw control bytes on a terminal.
+    // straight from argv or from the environment. Escaping the whole record
+    // here, rather than at each interpolation below, means a field added later
+    // needs one line added in one place instead of a new escape at every
+    // message that happens to use it.
     CmdlineErrorInfo info = error.info;
     info.subject          = internal::escaped(info.subject);
     info.value            = internal::escaped(info.value);
@@ -737,7 +800,10 @@ inline std::string usage_string(
     writer.append_line_prefix(0);
     output += writer.style("cmdline-usage", "Usage");
     output += writer.style("cmdline-usage-separator", ":");
-    output += fmt::format(" {} {}", program, writer.help_token());
+    // argv[0] is attacker-controlled through execve, and this is the one path
+    // that prints it on a successful run, so it is escaped like any other
+    // untrusted text rather than trusted for being the program's own name.
+    output += fmt::format(" {} {}", escaped(program), writer.help_token());
     for (const PosArg& arg : args) {
         output += fmt::format(" {}", writer.arg_usage_token(arg));
     }

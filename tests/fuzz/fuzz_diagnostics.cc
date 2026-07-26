@@ -55,6 +55,35 @@ bool well_formed_utf8(std::string_view text) {
     return true;
 }
 
+// Returns whether text carries anything a terminal would act on.
+//
+// The patterns are matched directly rather than by calling the library's
+// decoder, so this cannot agree with a bug in it. A byte below 0x20 or 0x7F is
+// always standalone, since UTF-8 continuation bytes start at 0x80. A C1 control
+// written as its two-byte encoding is matched as that pair, which is the
+// spelling a terminal in UTF-8 mode actually acts on.
+bool has_stray_control(std::string_view text) {
+    for (size_t index = 0; index < text.size(); ++index) {
+        const unsigned char byte = static_cast<unsigned char>(text[index]);
+        if (byte == '\n') {
+            continue;
+        }
+
+        if (byte < 0x20 || byte == 0x7F) {
+            return true;
+        }
+
+        if (byte == 0xC2 && index + 1 < text.size()) {
+            const unsigned char next =
+                static_cast<unsigned char>(text[index + 1]);
+            if (next >= 0x80 && next <= 0x9F) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Checks the properties trim_cmdline_context promises its caller.
 void check_trim(std::string line, size_t column) {
     const bool input_was_valid = well_formed_utf8(line);
@@ -97,8 +126,41 @@ void check_quote(std::string_view token, size_t offset) {
     require(quoted.offset <= quoted.text.size(), "quoted offset within text");
 
     // Anything that moves the cursor breaks every column computed downstream.
-    for (char ch : quoted.text) {
-        require(!is_control_char(ch), "quoted text has no control characters");
+    // Checked against byte patterns rather than through the library's own
+    // decoder, so a decoder that mis-classifies a control cannot make this
+    // agree with it.
+    require(
+        !has_stray_control(quoted.text),
+        "quoted text has no control code points");
+
+    // Staying in bounds is not what the offset is for. It exists so a caret
+    // lands on the same character the caller pointed at, and the only way to
+    // know it still does is to look at that character.
+    //
+    // Only an aligned offset names a character. Every real caller derives one
+    // from an ASCII delimiter such as '=', so an offset pointing into the
+    // middle of a sequence is not a position this has to preserve. A character
+    // that gets escaped or quoted is not preserved byte for byte either.
+    if (offset < token.size() && is_utf8_boundary(token, offset)) {
+        size_t next         = offset;
+        const char32_t code = decode_utf8(token, next);
+        if (!is_control_code_point(code) && code != U'\'') {
+            require(
+                quoted.offset < quoted.text.size(),
+                "quoted offset names a character");
+            require(
+                quoted.text[quoted.offset] == token[offset],
+                "quoted offset names the same character");
+        }
+    }
+
+    // An offset at or past the end names the end, which is how a caret is
+    // placed after the last character of a token.
+    if (offset >= token.size()) {
+        const size_t closing = needs_cmdline_quote(token) ? 1 : 0;
+        require(
+            quoted.offset == quoted.text.size() - closing,
+            "end offset names the end");
     }
 }
 

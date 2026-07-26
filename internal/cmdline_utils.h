@@ -172,6 +172,27 @@ struct TextRangeList {
     constexpr bool operator==(const TextRangeList& other) const = default;
 };
 
+// Returns how many pieces a range splits into.
+//
+// The list holding those pieces is passed as a non-type template argument, so
+// its capacity is part of a type and every unused slot is paid for in compile
+// time and memory. Sizing from the worst case of every byte being a separator
+// made a long default list quadratic.
+constexpr size_t split_count(
+    std::string_view source, TextRange value, bool split) {
+    if (!split) {
+        return 1;
+    }
+
+    size_t count = 1;
+    for (int i = value.begin; i < value.end(); ++i) {
+        if (source[static_cast<size_t>(i)] == ',') {
+            ++count;
+        }
+    }
+    return count;
+}
+
 // Splits a range on commas when requested, preserving empty segments.
 template <size_t kCapacity>
 constexpr TextRangeList<kCapacity> maybe_split(
@@ -351,25 +372,54 @@ constexpr bool is_utf8_boundary(std::string_view text, size_t offset) {
     return (static_cast<unsigned char>(text[offset]) & 0xC0) != 0x80;
 }
 
+// Returns the length of the complete UTF-8 sequence starting at `offset`, or
+// one when no valid sequence begins there.
+//
+// A lead byte only begins a sequence when continuation bytes actually follow.
+// Taking its length on faith would swallow the printable text after a stray
+// high byte, and a file name on this platform is an arbitrary byte string, so a
+// Latin-1 name reaches here as routine input. Reporting one for anything else
+// lets callers treat that byte as the stray it is.
+//
+// Overlong forms, surrogates, and values past U+10FFFF are rejected the same
+// way. Accepting them would let one code point be spelled two ways, and callers
+// here decide whether text is safe to print by what it decodes to.
+constexpr size_t utf8_valid_sequence(std::string_view text, size_t offset) {
+    const unsigned char lead = static_cast<unsigned char>(text[offset]);
+    const size_t length      = utf8_sequence_length(lead);
+    if (length == 1 || offset + length > text.size()) {
+        return 1;
+    }
+
+    for (size_t index = 1; index < length; ++index) {
+        if ((static_cast<unsigned char>(text[offset + index]) & 0xC0) != 0x80) {
+            return 1;
+        }
+    }
+
+    constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
+    char32_t code                        = lead & kLeadMask[length];
+    for (size_t index = 1; index < length; ++index) {
+        code = (code << 6) |
+               (static_cast<unsigned char>(text[offset + index]) & 0x3F);
+    }
+
+    constexpr char32_t kSmallest[5] = {0, 0, 0x80, 0x800, 0x10000};
+    if (code < kSmallest[length] || code > 0x10FFFF ||
+        (code >= 0xD800 && code <= 0xDFFF)) {
+        return 1;
+    }
+    return length;
+}
+
 // Decodes the UTF-8 sequence at `offset` and advances past it. Malformed bytes
 // decode to their own value so no input can stall the caller.
 constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
     const unsigned char lead = static_cast<unsigned char>(text[offset]);
-    const size_t length      = utf8_sequence_length(lead);
-    if (length == 1 || offset + length > text.size()) {
+    const size_t length      = utf8_valid_sequence(text, offset);
+    if (length == 1) {
         ++offset;
         return lead;
-    }
-
-    // A lead byte only begins a sequence when continuation bytes actually
-    // follow. Taking its length on faith would swallow the printable text after
-    // a stray high byte, and a file name on this platform is an arbitrary byte
-    // string, so a Latin-1 name reaches here as routine input.
-    for (size_t index = 1; index < length; ++index) {
-        if ((static_cast<unsigned char>(text[offset + index]) & 0xC0) != 0x80) {
-            ++offset;
-            return lead;
-        }
     }
 
     constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
