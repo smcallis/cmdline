@@ -208,22 +208,6 @@ struct TypedSpecImpl {
         return kNotFound;
     }
 
-    // Returns the positional argument index for an accessor name.
-    template <FixedString kName>
-    static constexpr size_t arg_index() {
-        constexpr size_t index = find_arg_index(kName.view());
-        static_assert(index != kNotFound, "unknown argument");
-        return index;
-    }
-
-    // Returns the option index for a --long or -s accessor name.
-    template <FixedString kName>
-    static constexpr size_t opt_index() {
-        constexpr size_t index = find_opt_index(kName.view());
-        static_assert(index != kNotFound, "unknown option");
-        return index;
-    }
-
     // Returns whether an accessor name targets the built-in help switch.
     static constexpr bool is_help_name(std::string_view name) {
         return is_help_token(name);
