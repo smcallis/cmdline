@@ -151,10 +151,13 @@ constexpr char kSpec[] = R"(
 )";
 ```
 
-Names are ASCII identifiers. They may contain letters, digits, and `-`, and may
-start with a digit. They may not start with `-`, end with `-`, or contain
-consecutive `-` characters. Long option names must have at least two
-characters.
+Names are ASCII identifiers. They may contain letters, digits, and `-`. They may
+not start with `-`, end with `-`, or contain consecutive `-` characters. Long
+option names must have at least two characters.
+
+Argument and type names may start with a digit. Option names may not, long or
+short, so `--2fast` and `-5` are both spec errors. That restriction is what lets
+a dash followed by a digit always mean a value.
 
 ## Positional Arguments
 
@@ -175,9 +178,9 @@ Positional arguments are written with angle brackets and are consumed in order.
 value, `+` accepts one or more values, and `*` accepts zero or more values. A
 bare `-` is accepted as a positional value, which lets file-like arguments use
 `-` for stdin or stdout. A token like `-5` or `-.5` is positional too, so signed
-numbers do not need `--` before them. Short option names may themselves be
-digits, and a declared spelling always wins: with `--level/-5` in the spec, `-5`
-is that option rather than a number.
+numbers do not need `--` before them. Because no option name may begin with a
+digit, this extends to anything dash-digit shaped: `-0day` and `-5=hello` are
+values as well, with no lookup and no ambiguity.
 
 Arguments are accessed by bare name:
 

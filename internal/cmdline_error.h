@@ -117,6 +117,7 @@ struct ParseError {
         kNameContainsConsecutiveDash,
         kNameEndsWithDash,
         kLongOptionNameTooShort,
+        kOptionNameStartsWithDigit,
         kRequiredRequiresValue,
         kReservedOptionName,
         kTextAfterOptionTag,
@@ -170,6 +171,7 @@ struct ParseError {
           case kNameContainsConsecutiveDash: return "name cannot contain consecutive '-'";
           case kNameEndsWithDash:        return "name cannot end with '-'";
           case kLongOptionNameTooShort:  return "long option name must have at least two characters";
+          case kOptionNameStartsWithDigit: return "option name cannot start with a digit";
           case kMisquotedDefaultValue:   return "misquoted default value";
           case kRequiredRequiresValue:   return "required tag requires a value-taking option";
           case kReservedOptionName:      return "reserved option name";

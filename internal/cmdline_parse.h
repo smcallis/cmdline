@@ -382,6 +382,18 @@ constexpr ParseResult<TextRange> parse_identifier(
     return cursor.range(first, cursor.pos);
 }
 
+// Parses a long or short option name. These use the general identifier grammar
+// except that they may not begin with a digit, which is what leaves a dash
+// followed by a digit free to mean a negative number and nothing else.
+template <size_t N, size_t M>
+constexpr ParseResult<TextRange> parse_option_identifier(
+    SpecCursor<N, M>& cursor, ParseError::Type type) {
+    if (is_digit(cursor.peek())) {
+        return Unexpected(cursor.error(ParseError::kOptionNameStartsWithDigit));
+    }
+    return parse_identifier(cursor, type);
+}
+
 // Checks that a choice list contains only non-empty identifiers.
 template <size_t N, size_t M>
 constexpr ParseStatus check_choice_values(
@@ -931,7 +943,12 @@ constexpr ParseResult<OptSpec> parse_opt_line(
 
     // Parses a short option name, either standalone or after a long name.
     const auto parse_short = [&]() -> ParseStatus {
-        if (cursor.peek() != '-' || !is_identifier_head(cursor.peek(1))) {
+        if (cursor.peek() == '-' && is_digit(cursor.peek(1))) {
+            return Unexpected(cursor.error_at(
+                cursor.pos + 1, ParseError::kOptionNameStartsWithDigit));
+        }
+
+        if (cursor.peek() != '-' || !is_alpha(cursor.peek(1))) {
             const char* where =
                 cursor.peek() == '-' ? cursor.pos + 1 : cursor.pos;
             return Unexpected(
@@ -950,7 +967,8 @@ constexpr ParseResult<OptSpec> parse_opt_line(
         }
 
         const char* name_begin = cursor.pos;
-        auto name = parse_identifier(cursor, ParseError::kExpectedOptionName);
+        auto name =
+            parse_option_identifier(cursor, ParseError::kExpectedOptionName);
         if (!name) {
             return Unexpected(name.error());
         }

@@ -1910,39 +1910,30 @@ TEST(CmdlineTest, NegativeNumbersAreOptionValuesInEveryForm) {
     EXPECT_EQ(mixed->arg<"rest">(), (std::vector<int64_t>{-7, -9}));
 }
 
-TEST(CmdlineTest, DeclaredDigitShortOptionsStayReachable) {
+TEST(CmdlineTest, DashDigitRunsStayPositional) {
+    // BUGS.md entry 2: "-55" used to decompose into a repeated "-5" switch
+    // whenever the spec happened to declare one. No option name may begin with
+    // a digit now, so the whole class is unambiguously numeric.
     constexpr char kDigitSpec[] = R"(
         _Arguments
-          <files>*  Files.
+          <values:int>*  Values.
 
         _Options
           --quiet/-q+  Quiet.
-          --level/-5+  Digit short name.
     )";
 
-    const char* short_argv[] = {"tool", "-5"};
-    auto by_short            = try_parse_cmdline<kDigitSpec>(2, short_argv);
-    ASSERT_TRUE(by_short) << cmdline_error_message(by_short.error());
-    EXPECT_EQ(by_short->opt<"-5">(), 1);
-    EXPECT_TRUE(by_short->arg<"files">().empty());
+    const char* run_argv[] = {"tool", "-55"};
+    auto run               = try_parse_cmdline<kDigitSpec>(2, run_argv);
+    ASSERT_TRUE(run) << cmdline_error_message(run.error());
+    EXPECT_EQ(run->opt<"-q">(), 0);
+    EXPECT_EQ(run->arg<"values">(), (std::vector<int64_t>{-55}));
 
-    const char* long_argv[] = {"tool", "--level"};
-    auto by_long            = try_parse_cmdline<kDigitSpec>(2, long_argv);
-    ASSERT_TRUE(by_long) << cmdline_error_message(by_long.error());
-    EXPECT_EQ(by_long->opt<"-5">(), 1);
-
-    // A digit short name has to work inside a block from either side.
-    const char* digit_first[] = {"tool", "-5q"};
-    auto leading              = try_parse_cmdline<kDigitSpec>(2, digit_first);
-    ASSERT_TRUE(leading) << cmdline_error_message(leading.error());
-    EXPECT_EQ(leading->opt<"-5">(), 1);
-    EXPECT_EQ(leading->opt<"-q">(), 1);
-
-    const char* digit_last[] = {"tool", "-q5"};
-    auto trailing            = try_parse_cmdline<kDigitSpec>(2, digit_last);
-    ASSERT_TRUE(trailing) << cmdline_error_message(trailing.error());
-    EXPECT_EQ(trailing->opt<"-5">(), 1);
-    EXPECT_EQ(trailing->opt<"-q">(), 1);
+    // A run of digits and a run whose digits are not all the same take the
+    // same path, which is what entry 2 said they failed to do.
+    const char* mixed_argv[] = {"tool", "-51", "-55"};
+    auto mixed               = try_parse_cmdline<kDigitSpec>(3, mixed_argv);
+    ASSERT_TRUE(mixed) << cmdline_error_message(mixed.error());
+    EXPECT_EQ(mixed->arg<"values">(), (std::vector<int64_t>{-51, -55}));
 }
 
 TEST(CmdlineTest, UndeclaredNegativeNumbersRemainPositional) {
@@ -1953,11 +1944,11 @@ TEST(CmdlineTest, UndeclaredNegativeNumbersRemainPositional) {
           <values:int>*  Values.
 
         _Options
-          --level/-5+  Digit short name.
+          --level/-l+  Level.
     )">(3, argv);
 
     ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
-    EXPECT_EQ(parsed->opt<"-5">(), 0);
+    EXPECT_EQ(parsed->opt<"-l">(), 0);
     EXPECT_EQ(parsed->arg<"values">(), (std::vector<int64_t>{-7, -8}));
 }
 
@@ -2505,18 +2496,31 @@ TEST(CmdlineTest, HelpEscapeHatchRejectsBlocksWithUndeclaredLetters) {
     EXPECT_TRUE(valid->help_requested());
 }
 
-TEST(CmdlineTest, HelpEscapeHatchAcceptsBlocksWithDigitSwitches) {
-    // The block check consults the option table, so a declared digit switch
-    // composes with the help letter the same way a letter switch does.
-    const char* argv[] = {"tool", "-5h"};
+TEST(CmdlineTest, DashDigitTokensNeverReachTheOptionTable) {
+    // BUGS.md entry 16: these used to be positional only because
+    // is_negative_number inspected the first characters. They are positional
+    // now because no option can be spelled this way, so the help pre-scan and
+    // the switch-block rule both have to leave them alone.
+    constexpr char kSpec[] = R"(
+        _Arguments
+          <values>*  Values.
 
-    auto parsed = try_parse_cmdline<R"(
         _Options
-          --level/-5+  Digit short name.
-    )">(2, argv);
+          --alpha/-a  Alpha.
+    )";
 
-    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
-    EXPECT_TRUE(parsed->help_requested());
+    for (const char* token : {"-5abc", "-0day", "-5=hello", "-5h", "-5a"}) {
+        std::string spelling = token;
+        const char* argv[]   = {"tool", spelling.c_str()};
+
+        auto parsed = try_parse_cmdline<kSpec>(2, argv);
+        ASSERT_TRUE(parsed)
+            << token << ": " << cmdline_error_message(parsed.error());
+        EXPECT_FALSE(parsed->help_requested()) << token;
+        EXPECT_EQ(parsed->opt<"-a">(), false) << token;
+        EXPECT_EQ(parsed->arg<"values">(), (std::vector<std::string>{spelling}))
+            << token;
+    }
 }
 
 TEST(CmdlineTest, HelpEscapeHatchStillWinsAfterAnOptionValue) {

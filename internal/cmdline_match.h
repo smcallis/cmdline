@@ -620,16 +620,6 @@ class Invocation {
         return Step::no_match();
     }
 
-    // Returns whether a token names a declared option, ignoring any inline
-    // value.
-    bool names_declared_option(std::string_view token) const {
-        const size_t equals = token.find('=');
-        if (equals != std::string_view::npos) {
-            token = token.substr(0, equals);
-        }
-        return find_option_index(token).has_value();
-    }
-
     // Matches an option or short-switch block at the current token. A bare "-"
     // is positional and "--" is handled by stop_token() before this rule.
     Expected<Step, CmdlineError> option_token() {
@@ -638,16 +628,15 @@ class Invocation {
             return Step::no_match();
         }
 
-        if (is_short_switch_block(token)) {
-            return consume_short_switch_block(token);
+        // No option name may begin with a digit, so a dash followed by one can
+        // only be a value. Testing this before the switch-block rule is what
+        // keeps a run such as "-55" from decomposing into repeated switches.
+        if (is_negative_number(token)) {
+            return Step::no_match();
         }
 
-        // Short names may be digits, so a token that reads as a negative number
-        // is only positional when the spec declares no such spelling. Checking
-        // the option table keeps a declared "-5" reachable while "-5" with no
-        // matching option still lands on a positional argument.
-        if (is_negative_number(token) && !names_declared_option(token)) {
-            return Step::no_match();
+        if (is_short_switch_block(token)) {
+            return consume_short_switch_block(token);
         }
         return consume_option(token);
     }

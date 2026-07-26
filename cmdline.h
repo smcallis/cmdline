@@ -71,9 +71,14 @@ namespace cmd {
 // ‾‾‾‾‾‾
 //   Identifiers
 //     Argument names, option names, and type names are ASCII identifiers. They
-//     may contain alphanumeric characters and `-`, and may start with a number.
-//     Names may not start with `-`, end with `-`, or contain consecutive `-`
-//     characters. Long option names must have at least two characters.
+//     may contain alphanumeric characters and `-`. Names may not start with
+//     `-`, end with `-`, or contain consecutive `-` characters. Long option
+//     names must have at least two characters.
+//
+//     Argument and type names may start with a digit. Option names may not,
+//     long or short. That restriction is what lets a dash followed by a digit
+//     mean a negative number and nothing else, so `-5` and `-0day` are always
+//     values rather than options the reader has to look up.
 //
 //   Raw text
 //     Lines whose first non-space character is not `_`, `<`, or `-` are copied
@@ -247,11 +252,6 @@ namespace cmd {
 //   with `-` or is exactly `--`. Otherwise, `--` stops option parsing and all
 //   remaining tokens become positional arguments. A bare `-` is a positional
 //   argument, so input and output files can use it to mean stdin or stdout.
-//   Negative numbers such as `-5` and `-.5` are positional for the same
-//   reason, because a short option name is never a digit.
-//   Unknown options are errors. Short switches may be grouped as `-abc`, but a
-//   short switch block may not contain a value-taking option. Short value
-//   options accept `-o=value`, but not `-ovalue`.
 //
 //   Response files follow GCC behavior. An argv token like `@args.rsp` is
 //   replaced by whitespace-separated tokens read from that file. Single quotes,
@@ -262,6 +262,13 @@ namespace cmd {
 //   Files that are not regular files, and files past an internal size budget,
 //   count as unreadable so an untrusted path cannot stall or exhaust a program.
 //
+//
+//   A dash followed by a digit is always a value. That covers negative numbers
+//   such as `-5` and `-.5`, and it covers `-0day` and `-5=hello` too, since no
+//   option name may begin with a digit and so none of them could name one.
+//   Every other unknown option is an error. Short switches may be grouped as
+//   `-abc`, but a short switch block may not contain a value-taking option.
+//   Short value options accept `-o=value`, but not `-ovalue`.
 //   Generated usage preserves declaration order. It is colorized when written
 //   to a TTY. Set FORCE_COLOR to force color output. Set NO_COLOR to disable
 //   color output, which always wins over FORCE_COLOR.

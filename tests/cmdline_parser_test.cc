@@ -134,6 +134,26 @@ static_assert(utf8_floor("éééé", 3) == 2);
 static_assert(utf8_floor("éééé", 4) == 4);
 static_assert(utf8_floor("abc", 2) == 2);
 
+// The runtime treats every dash-digit token as a value without consulting the
+// option table, which is only sound while no option can be spelled that way.
+// That is a parser guarantee, so it is checked here rather than assumed.
+static_assert(!parse_spec<"--2fast">().has_value());
+static_assert(!parse_spec<"--level/-5">().has_value());
+static_assert(!parse_spec<"-5">().has_value());
+static_assert(parse_spec<"--sha256/-s">().has_value());
+static_assert(
+    parse_spec<"-5">().error().type == ParseError::kOptionNameStartsWithDigit);
+
+static_assert(is_negative_number("-5"));
+static_assert(is_negative_number("-55"));
+static_assert(is_negative_number("-.5"));
+static_assert(is_negative_number("-0day"));
+static_assert(is_negative_number("-5=hello"));
+static_assert(!is_negative_number("-abc"));
+static_assert(!is_negative_number("-"));
+static_assert(!is_negative_number("--"));
+static_assert(!is_negative_number("-."));
+
 static_assert(program_basename("sync") == "sync");
 static_assert(program_basename("./build/sync") == "sync");
 static_assert(program_basename(R"(C:\tools\sync.exe)") == "sync.exe");
@@ -574,17 +594,15 @@ TEST(CmdlineParserTest, RejectsDuplicateOptionTags) {
 }
 
 TEST(CmdlineParserTest, IdentifierNamesAreAlphanumericWithDashes) {
+    // Argument and type names may still start with a digit. Only option names
+    // carry the restriction, because only they are confusable with a number.
     constexpr auto spec = parse_spec<R"(
         _Arguments
           <1input:string>  Numeric start.
-
-        _Options
-          --2fast/-3       Numeric option names.
     )">();
 
     ASSERT_TRUE(spec.has_value());
     EXPECT_EQ(spec->narg, 1);
-    EXPECT_EQ(spec->nopt, 1);
 
     constexpr auto bad_arg = parse_spec<R"(
         _Arguments
@@ -596,7 +614,53 @@ TEST(CmdlineParserTest, IdentifierNamesAreAlphanumericWithDashes) {
         _Options
           --bad_name  Underscore is invalid.
     )">();
-    EXPECT_FALSE(bad_option.has_value());
+    ASSERT_FALSE(bad_option.has_value());
+    EXPECT_EQ(bad_option.error().error_message(), "expected option delimiter");
+}
+
+TEST(CmdlineParserTest, RejectsOptionNamesStartingWithADigit) {
+    // A dash followed by a digit has to mean a negative number and nothing
+    // else, which only holds while no option can be spelled that way.
+    constexpr auto short_digit = parse_spec<R"(
+        _Options
+          --level/-5  Digit short name.
+    )">();
+
+    ASSERT_FALSE(short_digit.has_value());
+    EXPECT_EQ(
+        short_digit.error().error_message(),
+        "option name cannot start with a digit");
+    EXPECT_EQ(short_digit.error().location.line, 2);
+    EXPECT_EQ(short_digit.error().location.column, 20);
+
+    constexpr auto short_only = parse_spec<R"(
+        _Options
+          -3  Digit short name.
+    )">();
+
+    ASSERT_FALSE(short_only.has_value());
+    EXPECT_EQ(
+        short_only.error().error_message(),
+        "option name cannot start with a digit");
+
+    constexpr auto long_digit = parse_spec<R"(
+        _Options
+          --2fast  Digit long name.
+    )">();
+
+    ASSERT_FALSE(long_digit.has_value());
+    EXPECT_EQ(
+        long_digit.error().error_message(),
+        "option name cannot start with a digit");
+
+    // A digit inside the name is still fine, since only the first character
+    // could be mistaken for a number.
+    constexpr auto interior_digit = parse_spec<R"(
+        _Options
+          --sha256/-s  Interior digits.
+    )">();
+
+    ASSERT_TRUE(interior_digit.has_value());
 }
 
 TEST(CmdlineParserTest, RejectsInvalidOptionNames) {
