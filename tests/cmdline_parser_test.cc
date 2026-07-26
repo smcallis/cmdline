@@ -262,28 +262,39 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnOptionDeclaration) {
         _Options
           --config<path>  Config file.
     )">();
-    EXPECT_FALSE(missing_equals.has_value());
+    ASSERT_FALSE(missing_equals.has_value());
     EXPECT_EQ(
         missing_equals.error().error_message(),
         "unexpected text after declaration");
 
+    // '*' is a positional marker, so on an option it is text glued to the
+    // declaration rather than a repeat policy.
     constexpr auto bad_marker = parse_and_check_spec<R"(
         _Options
           --tag=<name>*  Attach tags.
     )">();
-    EXPECT_FALSE(bad_marker.has_value());
+    ASSERT_FALSE(bad_marker.has_value());
+    EXPECT_EQ(
+        bad_marker.error().error_message(),
+        "unexpected text after declaration");
 
     constexpr auto after_choices = parse_and_check_spec<R"(
         _Options
           --format=[json|yaml]junk  Output format.
     )">();
-    EXPECT_FALSE(after_choices.has_value());
+    ASSERT_FALSE(after_choices.has_value());
+    EXPECT_EQ(
+        after_choices.error().error_message(),
+        "unexpected text after declaration");
 
     constexpr auto after_repeat = parse_and_check_spec<R"(
         _Options
           --cache=<path>>*  Cache path.
     )">();
-    EXPECT_FALSE(after_repeat.has_value());
+    ASSERT_FALSE(after_repeat.has_value());
+    EXPECT_EQ(
+        after_repeat.error().error_message(),
+        "unexpected text after declaration");
 }
 
 TEST(CmdlineParserTest, RejectsTagsGluedToAnOptionDeclaration) {
@@ -363,7 +374,7 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {
           <paths>...  Extra paths.
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "unexpected text after declaration");
 }
 
@@ -374,7 +385,7 @@ TEST(CmdlineParserTest, RejectsTagsOnPositionalArguments) {
         _Arguments
           <config>?  Config file [default: cfg.toml]
     )">();
-    EXPECT_FALSE(defaulted.has_value());
+    ASSERT_FALSE(defaulted.has_value());
     EXPECT_EQ(
         defaulted.error().error_message(),
         "tags are not supported on positional arguments");
@@ -383,7 +394,10 @@ TEST(CmdlineParserTest, RejectsTagsOnPositionalArguments) {
         _Arguments
           <input>  Input [bogus-tag]
     )">();
-    EXPECT_FALSE(unknown.has_value());
+    ASSERT_FALSE(unknown.has_value());
+    EXPECT_EQ(
+        unknown.error().error_message(),
+        "tags are not supported on positional arguments");
 
     // Escaped brackets stay ordinary description text.
     constexpr auto escaped = parse_and_check_spec<R"(
@@ -434,7 +448,7 @@ TEST(CmdlineCheckTest, ReportsCompileTimeValidationErrors) {
           <extra>
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "variadic argument must be last");
 }
 
@@ -446,7 +460,7 @@ TEST(CmdlineCheckTest, ReportsVariadicArgumentWhenNextArgIsParsed) {
           <third>
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "variadic argument must be last");
 }
 
@@ -473,7 +487,7 @@ TEST(CmdlineCheckTest, AllowsStarVariadicArgumentOnlyAtEnd) {
           <extra>
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "variadic argument must be last");
 }
 
@@ -677,7 +691,8 @@ TEST(CmdlineParserTest, IdentifierNamesAreAlphanumericWithDashes) {
         _Arguments
           <bad_name>  Underscore is invalid.
     )">();
-    EXPECT_FALSE(bad_arg.has_value());
+    ASSERT_FALSE(bad_arg.has_value());
+    EXPECT_EQ(bad_arg.error().error_message(), "expected '>'");
 
     constexpr auto bad_option = parse_spec<R"(
         _Options
@@ -766,13 +781,15 @@ TEST(CmdlineParserTest, RejectsInvalidOptionNames) {
 TEST(CmdlineParserTest, ReportsIdentifierErrorsAtInvalidCharacter) {
     constexpr auto bad_arg = parse_spec<"<bad_name>">();
 
-    EXPECT_FALSE(bad_arg.has_value());
+    ASSERT_FALSE(bad_arg.has_value());
+    EXPECT_EQ(bad_arg.error().error_message(), "expected '>'");
     EXPECT_EQ(bad_arg.error().location.line, 1);
     EXPECT_EQ(bad_arg.error().location.column, 5);
 
     constexpr auto bad_option = parse_spec<"--bad_name">();
 
-    EXPECT_FALSE(bad_option.has_value());
+    ASSERT_FALSE(bad_option.has_value());
+    EXPECT_EQ(bad_option.error().error_message(), "expected option delimiter");
     EXPECT_EQ(bad_option.error().location.line, 1);
     EXPECT_EQ(bad_option.error().location.column, 6);
 }
@@ -862,7 +879,7 @@ TEST(CmdlineParserTest, RejectsShortLongOptionPair) {
           -q/--quiet  Quiet mode.
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "expected option delimiter");
 }
 
@@ -872,7 +889,7 @@ TEST(CmdlineParserTest, RejectsSecondLongOptionName) {
           --quiet/--silent  Quiet mode.
     )">();
 
-    EXPECT_FALSE(bad.has_value());
+    ASSERT_FALSE(bad.has_value());
     EXPECT_EQ(bad.error().error_message(), "expected short option");
 }
 
@@ -1177,6 +1194,69 @@ TEST(CmdlineCheckTest, RejectsImplicitNoOptionNameDuplicates) {
 
     ASSERT_FALSE(implicit_no.has_value());
     EXPECT_EQ(implicit_no.error().error_message(), "duplicate option name");
+}
+
+TEST(CmdlineCheckTest, RejectsDuplicateArgumentNames) {
+    // This one matters more than the other uncovered error types: two
+    // positionals sharing a name means arg<"input">() binds to whichever the
+    // lookup reaches first, so the program reads the wrong value.
+    constexpr auto duplicate = parse_and_check_spec<R"(
+        _Arguments
+          <input>  First.
+          <input>  Second.
+    )">();
+
+    ASSERT_FALSE(duplicate.has_value());
+    EXPECT_EQ(duplicate.error().error_message(), "duplicate argument name");
+
+    // A positional and an option may share a name, since the accessors for the
+    // two are spelled differently and cannot collide.
+    constexpr auto across_kinds = parse_and_check_spec<R"(
+        _Arguments
+          <config>  A path.
+
+        _Options
+          --config=  A path.
+    )">();
+    EXPECT_TRUE(across_kinds.has_value());
+}
+
+TEST(CmdlineParserTest, ReportsMalformedDeclarationsByKind) {
+    // Each of these error types had no test, so any of them could have been
+    // reporting a different failure than its name claims.
+    constexpr auto no_arg_name = parse_spec<"<>">();
+    ASSERT_FALSE(no_arg_name.has_value());
+    EXPECT_EQ(no_arg_name.error().error_message(), "expected argument name");
+
+    constexpr auto no_arg_close = parse_spec<"<input">();
+    ASSERT_FALSE(no_arg_close.has_value());
+    EXPECT_EQ(no_arg_close.error().error_message(), "expected '>'");
+
+    constexpr auto no_arg_type = parse_spec<"<input:>">();
+    ASSERT_FALSE(no_arg_type.has_value());
+    EXPECT_EQ(no_arg_type.error().error_message(), "expected type name");
+
+    constexpr auto no_opt_name = parse_spec<"--=value">();
+    ASSERT_FALSE(no_opt_name.has_value());
+    EXPECT_EQ(no_opt_name.error().error_message(), "expected option name");
+
+    constexpr auto no_value_close = parse_spec<"--out=<path">();
+    ASSERT_FALSE(no_value_close.has_value());
+    EXPECT_EQ(no_value_close.error().error_message(), "expected '>'");
+
+    constexpr auto no_choice_close = parse_spec<"--mode=[a|b">();
+    ASSERT_FALSE(no_choice_close.has_value());
+    EXPECT_EQ(no_choice_close.error().error_message(), "expected ']'");
+
+    constexpr auto bad_value_spec = parse_spec<"--out=(path)">();
+    ASSERT_FALSE(bad_value_spec.has_value());
+    EXPECT_EQ(
+        bad_value_spec.error().error_message(),
+        "expected '<type>' or '[choices]'");
+
+    constexpr auto no_option = parse_spec<"-">();
+    ASSERT_FALSE(no_option.has_value());
+    EXPECT_EQ(no_option.error().error_message(), "expected short option");
 }
 
 TEST(CmdlineParserTest, KeepsStringOptionDescriptionAfterEquals) {
