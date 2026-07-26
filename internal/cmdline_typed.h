@@ -125,37 +125,12 @@ template <FixedString kSpecText>
 consteval auto checked_spec() {
     constexpr auto parsed = parse_spec<kSpecText>();
     if constexpr (!parsed) {
-        constexpr ParseError error = parsed.error();
-        using Diagnostic =
-            SpecErrorAt<error.location.line, error.location.column, error.type>;
-#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
-    __cpp_static_assert >= 202306L
-        static_assert(
-            kAlwaysFalse<Diagnostic>, make_static_assert_message<
-                                          kSpecText, error.location.line,
-                                          error.location.column, error.type>());
-#else
-        static_assert(
-            kAlwaysFalse<Diagnostic>, "invalid command-line specification");
-#endif
+        fail<kSpecText, parsed.error()>();
         return empty_parsed_spec<kSpecText>();
     } else {
         constexpr ParseStatus checked = check_spec(*parsed);
         if constexpr (!checked) {
-            constexpr ParseError error = checked.error();
-            using Diagnostic           = SpecErrorAt<
-                          error.location.line, error.location.column, error.type>;
-#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
-    __cpp_static_assert >= 202306L
-            static_assert(
-                kAlwaysFalse<Diagnostic>,
-                make_static_assert_message<
-                    kSpecText, error.location.line, error.location.column,
-                    error.type>());
-#else
-            static_assert(
-                kAlwaysFalse<Diagnostic>, "invalid command-line specification");
-#endif
+            fail<kSpecText, checked.error()>();
             return empty_parsed_spec<kSpecText>();
         } else {
             return *parsed;

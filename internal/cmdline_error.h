@@ -53,6 +53,9 @@
 // live with forcing a parsing error and getting identifiers printed to the
 // screen by the compiler. Suboptimal but them's the breaks.
 
+// This stays defined for includers, since several need the same question
+// answered and re-deriving the feature test means spelling the condition out in
+// each one.
 #if __cplusplus > 202302L && defined(__cpp_static_assert) && \
     __cpp_static_assert >= 202306L
 #define CMDLINE_HAS_STATIC_ASSERT_MESSAGE 1
@@ -583,5 +586,3 @@ consteval void fail_parsed() {
 #endif
 
 }  // namespace cmd::internal
-
-#undef CMDLINE_HAS_STATIC_ASSERT_MESSAGE

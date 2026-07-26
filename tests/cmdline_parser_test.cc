@@ -66,10 +66,7 @@ static_assert(
     ParseError::longest_message() ==
     ParseError::error_message(ParseError::kInvalidEnvName).size());
 
-// The condition is spelled out because cmdline_error.h undefines its own
-// CMDLINE_HAS_STATIC_ASSERT_MESSAGE rather than leaking it to includers.
-#if __cplusplus > 202302L && defined(__cpp_static_assert) && \
-    __cpp_static_assert >= 202306L
+#if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
 // Returns how many spaces precede the caret marker in a generated diagnostic.
 constexpr size_t caret_pad(std::string_view message) {
     const size_t caret = message.find("^--");
