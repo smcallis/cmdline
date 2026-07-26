@@ -324,9 +324,8 @@ TEST(CmdlineParserTest, RejectsTagsGluedToAnOptionDeclaration) {
 }
 
 TEST(CmdlineParserTest, BracketAfterEqualsIsAlwaysAChoiceList) {
-    // Entry 4 in BUGS.md: '--token=[required]' used to be ambiguous. Now that
-    // tags need a space, the glued form is a one-value choice list and nothing
-    // else, which is worth pinning because it still reads like a tag.
+    // Tags need a space, so a glued bracket is a one-value choice list and
+    // nothing else. Worth pinning because it still reads like a tag.
     constexpr auto spec = parse_spec<R"(
         _Options
           --token=[required]  API token.

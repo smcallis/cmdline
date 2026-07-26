@@ -447,9 +447,8 @@ TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
 }
 
 TEST(CmdlineTest, UsageEscapesTheProgramName) {
-    // BUGS.md entry 5: execve lets a caller set argv[0] freely, and usage is
-    // the one path that prints it on a successful run. Every diagnostic path
-    // escaped control bytes already; this one trusted the name for being ours.
+    // execve lets a caller set argv[0] freely, and usage is the one path that
+    // prints it on a successful run.
     constexpr char kEscape = '\x1b';
     const std::string attack =
         std::string("sync") + kEscape + "]0;PWNED\a" + kEscape + "[31m";
@@ -1339,9 +1338,9 @@ TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
 }
 
 TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
-    // BUGS.md entry 6: the message names only the spelling so an inline secret
-    // stays out of it. The context line sits directly above that message and
-    // used to reconstruct the whole token, handing the secret straight back.
+    // The message names only the spelling so an inline secret stays out of it.
+    // The context line sits directly above that message, so it has to withhold
+    // the value too.
     const char* argv[] = {"tool", "--dbpass=SUPERSECRET", "realinput"};
 
     auto parsed = try_parse_cmdline<R"(
@@ -1361,8 +1360,7 @@ TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
 }
 
 TEST(CmdlineTest, C1ControlBytesAreEscapedWithoutBreakingUtf8) {
-    // BUGS.md entry 7: U+009B is CSI and U+009D is OSC. Both spellings appear
-    // below on purpose. A terminal in UTF-8 mode acts on the encoded pair
+    // U+009B is CSI and U+009D is OSC. Both spellings appear below on purpose. A terminal in UTF-8 mode acts on the encoded pair
     // C2 9B and discards the bare byte 0x9B, so a byte-level rule escapes the
     // harmless spelling and lets the dangerous one through. The C1 range is
     // also where UTF-8 continuation bytes live, so the rule cannot simply
@@ -1786,9 +1784,8 @@ TEST(CmdlineTest, NegativeNumbersAreOptionValuesInEveryForm) {
 }
 
 TEST(CmdlineTest, DashDigitRunsStayPositional) {
-    // BUGS.md entry 2: "-55" used to decompose into a repeated "-5" switch
-    // whenever the spec happened to declare one. No option name may begin with
-    // a digit now, so the whole class is unambiguously numeric.
+    // No option name may begin with a digit, so "-55" is unambiguously numeric
+    // rather than a repeated "-5" switch when the spec declares one.
     constexpr char kDigitSpec[] = R"(
         _Arguments
           <values:int>*  Values.
@@ -2372,10 +2369,9 @@ TEST(CmdlineTest, HelpEscapeHatchRejectsBlocksWithUndeclaredLetters) {
 }
 
 TEST(CmdlineTest, DashDigitTokensNeverReachTheOptionTable) {
-    // BUGS.md entry 16: these used to be positional only because
-    // is_negative_number inspected the first characters. They are positional
-    // now because no option can be spelled this way, so the help pre-scan and
-    // the switch-block rule both have to leave them alone.
+    // These are positional because no option can be spelled this way, not
+    // because anything inspects their digits. So the help pre-scan and the
+    // switch-block rule both have to leave them alone.
     constexpr char kSpec[] = R"(
         _Arguments
           <values>*  Values.
