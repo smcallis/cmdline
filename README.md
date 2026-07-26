@@ -122,9 +122,10 @@ cmake --build build-fuzz --target fuzz_diagnostics fuzz_argv
 ./build-fuzz/fuzz_diagnostics -max_total_time=60
 ```
 
-Sanitize with clang. GCC with `-fsanitize=address` makes constant evaluation of
-the spec fail, so every spec silently takes the invalid-spec path and the build
-exercises nothing.
+Sanitize with clang. GCC's `-fsanitize=undefined` instruments code that runs
+during constant evaluation, so parsing a spec stops being a constant expression
+and the build fails outright. GCC's `-fsanitize=address` is fine on its own, and
+clang is fine with either.
 
 ## The Spec
 

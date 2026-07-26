@@ -123,9 +123,10 @@ cmdline_enable_warnings(example)
 # the failures worth catching here are wrong columns and unbounded work, not
 # segfaults. They need clang for libFuzzer.
 #
-# Note that GCC with -fsanitize=address makes constant evaluation of the spec
-# fail, so every spec silently falls back to the invalid-spec path and a
-# sanitized GCC build exercises nothing. Sanitize with clang.
+# Note that GCC's -fsanitize=undefined instruments code reached during constant
+# evaluation, so parsing a spec stops being a constant expression and the build
+# fails outright. GCC's -fsanitize=address is fine on its own, and clang is fine
+# with either.
 if(CMDLINE_BUILD_FUZZERS)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "CMDLINE_BUILD_FUZZERS requires clang for libFuzzer")
