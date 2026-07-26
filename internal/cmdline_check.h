@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 #include "cmdline_parse.h"
@@ -108,33 +110,93 @@ constexpr ParseStatus check_duplicate_arguments(const ParsedSpec<N, M>& spec) {
     return {};
 }
 
-// Checks that no accepted spelling for `left` duplicates one for `right`.
-template <size_t N, size_t M>
-constexpr ParseStatus check_duplicate_option_names(
-    const ParsedSpec<N, M>& spec, const OptSpec& left, const OptSpec& right) {
-    if (option_uses_only_help_names(spec, left) &&
-        option_uses_only_help_names(spec, right)) {
-        TextRange name = right.long_name ? right.long_name : right.short_name;
-        return Unexpected(make_error(spec, name, ParseError::kDuplicateOpt));
+// Reduces a name to an integer that equal names always share.
+//
+// Length with the first and last byte separates all but deliberately similar
+// names, and costs three reads instead of one comparison per byte. Zero is
+// reserved for an absent name, so a present name never fingerprints to it.
+constexpr uint32_t name_fingerprint(std::string_view name) {
+    if (name.empty()) {
+        return 1;
     }
 
-    if (left.long_name && right.long_name &&
+    const auto first = static_cast<unsigned char>(name.front());
+    const auto last  = static_cast<unsigned char>(name.back());
+    return static_cast<uint32_t>(name.size() & 0xFFFF) << 16 |
+           static_cast<uint32_t>(first) << 8 | static_cast<uint32_t>(last);
+}
+
+// One option's spellings as integers, so a pair that cannot collide is ruled
+// out without comparing any text. Comparing every pair is unavoidable, but
+// comparing their names is not, and a name comparison costs a
+// constant-evaluation step per byte where an integer costs one.
+struct OptionNames {
+    uint32_t long_name     = 0;
+    uint32_t short_name    = 0;
+    uint32_t negative_form = 0;
+    bool only_help_names   = false;
+};
+
+// Fingerprints every spelling one option answers to.
+template <size_t N, size_t M>
+constexpr OptionNames option_names(
+    const ParsedSpec<N, M>& spec, const OptSpec& option) {
+    OptionNames names;
+    names.only_help_names = option_uses_only_help_names(spec, option);
+    if (option.short_name) {
+        names.short_name =
+            name_fingerprint(option.short_name.view(spec.source));
+    }
+
+    if (!option.long_name) {
+        return names;
+    }
+
+    const std::string_view long_name = option.long_name.view(spec.source);
+    names.long_name                  = name_fingerprint(long_name);
+    if (option.has_negative_form()) {
+        // The implicit spelling is "no-" ahead of the long name, so its length
+        // and last byte follow from the name and its first byte is always 'n'.
+        names.negative_form =
+            static_cast<uint32_t>((long_name.size() + 3) & 0xFFFF) << 16 |
+            static_cast<uint32_t>('n') << 8 |
+            static_cast<uint32_t>(static_cast<unsigned char>(long_name.back()));
+    }
+    return names;
+}
+
+// Checks that no accepted spelling for `left` duplicates one for `right`.
+//
+// Each comparison consults the fingerprints first, so text is only compared for
+// a pair whose names could actually be equal.
+template <size_t N, size_t M>
+constexpr ParseStatus check_duplicate_option_names(
+    const ParsedSpec<N, M>& spec, const OptSpec& left,
+    const OptionNames& left_names, const OptSpec& right,
+    const OptionNames& right_names) {
+    if (left_names.long_name != 0 &&
+        left_names.long_name == right_names.long_name &&
         same_text(spec, left.long_name, right.long_name)) {
         return Unexpected(
             make_error(spec, right.long_name, ParseError::kDuplicateOpt));
     }
 
-    if (left.short_name && right.short_name &&
+    if (left_names.short_name != 0 &&
+        left_names.short_name == right_names.short_name &&
         same_text(spec, left.short_name, right.short_name)) {
         return Unexpected(
             make_error(spec, right.short_name, ParseError::kDuplicateOpt));
     }
 
-    if (left.long_name && right.long_name &&
-        ((left.has_negative_form() &&
-          left.negative_form_matches(spec.source, right.long_name)) ||
-         (right.has_negative_form() &&
-          right.negative_form_matches(spec.source, left.long_name)))) {
+    const bool left_negates =
+        left_names.negative_form != 0 &&
+        left_names.negative_form == right_names.long_name &&
+        left.negative_form_matches(spec.source, right.long_name);
+    const bool right_negates =
+        right_names.negative_form != 0 &&
+        right_names.negative_form == left_names.long_name &&
+        right.negative_form_matches(spec.source, left.long_name);
+    if (left_negates || right_negates) {
         return Unexpected(
             make_error(spec, right.long_name, ParseError::kDuplicateOpt));
     }
@@ -217,8 +279,32 @@ constexpr ParseStatus check_option(
 }
 
 // Checks options for reserved names, invalid defaults, and duplicate names.
+//
+// Spellings are fingerprinted once per option ahead of the pair loop. Doing it
+// inside would refingerprint each option once per partner, which is the same
+// per-pair text cost the fingerprints exist to avoid.
 template <size_t N, size_t M>
 constexpr ParseStatus check_options(const ParsedSpec<N, M>& spec) {
+    std::array<OptionNames, N> names{};
+    bool saw_help_names = false;
+    for (size_t i = 0; i < spec.nopt; ++i) {
+        names[i] = option_names(spec, spec.opts[i]);
+
+        // Two options answering to nothing but help spellings are duplicates of
+        // each other, so the second one is the error. Counting them here rather
+        // than pairing them keeps that out of the loop below.
+        if (names[i].only_help_names) {
+            const OptSpec& option = spec.opts[i];
+            if (saw_help_names) {
+                TextRange name =
+                    option.long_name ? option.long_name : option.short_name;
+                return Unexpected(
+                    make_error(spec, name, ParseError::kDuplicateOpt));
+            }
+            saw_help_names = true;
+        }
+    }
+
     for (size_t i = 0; i < spec.nopt; ++i) {
         const auto& left = spec.opts[i];
 
@@ -228,10 +314,8 @@ constexpr ParseStatus check_options(const ParsedSpec<N, M>& spec) {
         }
 
         for (size_t j = i + 1; j < spec.nopt; ++j) {
-            const auto& right = spec.opts[j];
-
-            ParseStatus duplicate =
-                check_duplicate_option_names(spec, left, right);
+            ParseStatus duplicate = check_duplicate_option_names(
+                spec, left, names[i], spec.opts[j], names[j]);
             if (!duplicate) {
                 return Unexpected(duplicate.error());
             }

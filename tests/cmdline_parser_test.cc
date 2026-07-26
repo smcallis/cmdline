@@ -1271,6 +1271,49 @@ TEST(CmdlineParserTest, KeepsStringOptionDescriptionAfterEquals) {
     EXPECT_EQ(spec->opts[0].description.view(spec->source), "Access token.");
 }
 
+// Option names are compared through an integer fingerprint of their length and
+// their first and last byte, so text is only compared for a pair that
+// fingerprint alike. Names that fingerprint alike without being equal are the
+// case that would turn into a false duplicate.
+TEST(CmdlineParserTest, DistinguishesNamesThatFingerprintAlike) {
+    // Same length, same first byte, same last byte, different in the middle.
+    constexpr auto twins = parse_and_check_spec<R"(
+        _Options
+          --axb=  One.
+          --ayb=  Another.
+          --azb=  A third.
+    )">();
+    EXPECT_TRUE(twins.has_value());
+
+    // Single-character short names that differ only in case.
+    constexpr auto cased = parse_and_check_spec<R"(
+        _Options
+          -a=  Lower.
+          -A=  Upper.
+    )">();
+    EXPECT_TRUE(cased.has_value());
+
+    // A real duplicate among names that all fingerprint alike is still caught.
+    constexpr auto repeated = parse_and_check_spec<R"(
+        _Options
+          --axb=  One.
+          --ayb=  Another.
+          --axb=  Repeated.
+    )">();
+    ASSERT_FALSE(repeated.has_value());
+    EXPECT_EQ(repeated.error().error_message(), "duplicate option name");
+
+    // A negative form is fingerprinted from the name it negates, so a collision
+    // with a declared long name has to survive the same prefilter.
+    constexpr auto negated = parse_and_check_spec<R"(
+        _Options
+          --watch>    Watch files.
+          --no-watch  Explicitly declared.
+    )">();
+    ASSERT_FALSE(negated.has_value());
+    EXPECT_EQ(negated.error().error_message(), "duplicate option name");
+}
+
 // A written `<type>` is the only syntax that sets an option's value name, which
 // is what lets usage style an option's value under its type name. Every option
 // shape appears here, since one that set a value name without a `<type>`, or a
