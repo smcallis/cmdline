@@ -166,6 +166,7 @@ namespace cmd {
 //       `[hidden]`          Hide from generated help
 //
 //     `default`, `env`, and `required` are valid only on value-taking options.
+//     Tags are an option grammar and are rejected on positional arguments.
 //     Empty default values and empty environment names are rejected.
 //
 //     Environment variable names follow POSIX style, starting with an ASCII

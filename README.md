@@ -174,9 +174,10 @@ Positional arguments are written with angle brackets and are consumed in order.
 `?`, `+`, and `*` positional arguments must be last. `?` accepts zero or one
 value, `+` accepts one or more values, and `*` accepts zero or more values. A
 bare `-` is accepted as a positional value, which lets file-like arguments use
-`-` for stdin or stdout. A token like `-5` or `-.5` is also positional, since
-short option names are never digits, so signed numbers do not need `--` before
-them.
+`-` for stdin or stdout. A token like `-5` or `-.5` is positional too, so signed
+numbers do not need `--` before them. Short option names may themselves be
+digits, and a declared spelling always wins: with `--level/-5` in the spec, `-5`
+is that option rather than a number.
 
 Arguments are accessed by bare name:
 
@@ -245,7 +246,9 @@ last-only switches, but they do not get a negative form.
 
 ## Tags
 
-Tags are metadata blocks at the end of an option description.
+Tags are metadata blocks at the end of an option description. They are an
+option grammar, so writing one on a positional argument is a spec error rather
+than description text that silently does nothing.
 
 ```text
 --config=  Config file [env: CONFIG_PATH] [default: config.json]

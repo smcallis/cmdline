@@ -121,6 +121,7 @@ struct ParseError {
         kReservedOptionName,
         kTextAfterOptionTag,
         kTextAfterDeclaration,
+        kTagOnArgument,
         kTooManyArguments,
         kTooManyLines,
         kTooManyOptions,
@@ -174,6 +175,7 @@ struct ParseError {
           case kReservedOptionName:      return "reserved option name";
           case kTextAfterOptionTag:      return "option tags must come after description";
           case kTextAfterDeclaration:    return "unexpected text after declaration";
+          case kTagOnArgument:           return "tags are not supported on positional arguments";
           case kTooManyArguments:        return "too many arguments";
           case kTooManyLines:            return "too many lines";
           case kTooManyOptions:          return "too many options";

@@ -278,6 +278,32 @@ TEST(CmdlineParserTest, RejectsTextGluedToAnArgumentDeclaration) {
     EXPECT_EQ(bad.error().error_message(), "unexpected text after declaration");
 }
 
+TEST(CmdlineParserTest, RejectsTagsOnPositionalArguments) {
+    // Tags are option-only. Kept as description text they render in help as
+    // though they work, so a spec that writes one is a mistake worth naming.
+    constexpr auto defaulted = parse_and_check_spec<R"(
+        _Arguments
+          <config>?  Config file [default: cfg.toml]
+    )">();
+    EXPECT_FALSE(defaulted.has_value());
+    EXPECT_EQ(
+        defaulted.error().error_message(),
+        "tags are not supported on positional arguments");
+
+    constexpr auto unknown = parse_and_check_spec<R"(
+        _Arguments
+          <input>  Input [bogus-tag]
+    )">();
+    EXPECT_FALSE(unknown.has_value());
+
+    // Escaped brackets stay ordinary description text.
+    constexpr auto escaped = parse_and_check_spec<R"(
+        _Arguments
+          <input>  Uses \[brackets\] literally
+    )">();
+    EXPECT_TRUE(escaped.has_value());
+}
+
 TEST(CmdlineParserTest, KeepsAcceptingWellFormedDeclarations) {
     constexpr auto good = parse_and_check_spec<R"(
         _Arguments

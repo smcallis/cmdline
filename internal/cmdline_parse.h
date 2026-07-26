@@ -424,6 +424,23 @@ constexpr ParseStatus check_choice_values(
     return {};
 }
 
+// Returns the offset of the first bracket that would open a tag, or npos when
+// the text has none. Escaped brackets are description content, not tags.
+constexpr size_t find_tag_open(std::string_view text) {
+    for (size_t index = 0; index < text.size(); ++index) {
+        if (text[index] == '\\' && index + 1 < text.size() &&
+            is_oneof(text[index + 1], "[]")) {
+            ++index;
+            continue;
+        }
+
+        if (text[index] == '[') {
+            return index;
+        }
+    }
+    return std::string_view::npos;
+}
+
 // Parses a spec line containing a positional argument spec.
 template <size_t N, size_t M>
 constexpr ParseResult<ArgSpec> parse_arg_line(
@@ -475,8 +492,17 @@ constexpr ParseResult<ArgSpec> parse_arg_line(
         return Unexpected(cursor.error(ParseError::kTextAfterDeclaration));
     }
 
+    // Tags are an option-only grammar. Left alone, one written here would be
+    // kept as description text and rendered in help looking functional while
+    // doing nothing at all.
+    const std::string_view rest = cursor.rest();
+    if (const size_t tag = find_tag_open(rest); tag != std::string_view::npos) {
+        return Unexpected(
+            cursor.error_at(rest.data() + tag, ParseError::kTagOnArgument));
+    }
+
     return ArgSpec{
-        *name, type, cursor.range(trim(cursor.rest())), variadic, required,
+        *name, type, cursor.range(trim(rest)), variadic, required,
     };
 }
 
