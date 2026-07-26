@@ -47,11 +47,15 @@
 #endif
 #endif
 
-// Defines compile-time command-spec parse diagnostics and error string
-// formatting. C++26 allows compile-time strings in static_asserts allowing for
-// much nicer user generated compile-time messages. Prior to that we have to
-// live with forcing a parsing error and getting identifiers printed to the
-// screen by the compiler. Suboptimal but them's the breaks.
+// Defines both error models, which share this file because they share their
+// location and transport vocabulary: ParseError for compile-time spec errors,
+// and CmdlineError with ValueLocation for runtime command-line errors. Neither
+// is formatted here; that happens at the edge in cmdline_print.h.
+//
+// C++26 allows compile-time strings in static_asserts allowing for much nicer
+// user generated compile-time messages. Prior to that we have to live with
+// forcing a parsing error and getting identifiers printed to the screen by the
+// compiler. Suboptimal but them's the breaks.
 
 // This stays defined for includers, since several need the same question
 // answered and re-deriving the feature test means spelling the condition out in
@@ -244,9 +248,9 @@ enum class ValueOrigin {
 };
 
 // Records value provenance and caret placement for runtime diagnostics. Values
-// from argv point back into the original token stream. Response files,
-// environment values, and default values carry source lines that can be printed
-// directly.
+// from argv point back at the token they came from. Environment values and
+// default values never appeared on the command line, so they carry a
+// synthesized source line that can be printed directly.
 struct ValueLocation {
     ValueOrigin origin     = ValueOrigin::kUnknown;
     bool has_location      = false;
@@ -276,7 +280,7 @@ struct ValueLocation {
         };
     }
 
-    // Returns this location with `offset` added to the caret column.
+    // Returns this location moved `offset` bytes into the value it points at.
     ValueLocation with_offset(size_t offset) const {
         ValueLocation copy = *this;
         if (!copy.source_line().empty()) {

@@ -699,6 +699,7 @@ constexpr SourceLineRange source_line_context(
     if (line == 0) {
         line = 1;
     }
+
     if (line > line_count) {
         line = line_count;
     }

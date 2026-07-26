@@ -1394,11 +1394,12 @@ TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
 }
 
 TEST(CmdlineTest, C1ControlBytesAreEscapedWithoutBreakingUtf8) {
-    // U+009B is CSI and U+009D is OSC. Both spellings appear below on purpose. A terminal in UTF-8 mode acts on the encoded pair
-    // C2 9B and discards the bare byte 0x9B, so a byte-level rule escapes the
-    // harmless spelling and lets the dangerous one through. The C1 range is
-    // also where UTF-8 continuation bytes live, so the rule cannot simply
-    // reject the range either without destroying ordinary text.
+    // U+009B is CSI and U+009D is OSC. Both spellings appear below on purpose.
+    // A terminal in UTF-8 mode acts on the encoded pair C2 9B and discards the
+    // bare byte 0x9B, so a byte-level rule escapes the harmless spelling and
+    // lets the dangerous one through. The C1 range is also where UTF-8
+    // continuation bytes live, so the rule cannot simply reject the range
+    // either without destroying ordinary text.
     const std::string attack =
         "--z\x9b"
         "1m\x9d"

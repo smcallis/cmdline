@@ -20,9 +20,9 @@
 // types, checking optional compile-time default value parsing and merging it
 // all together.
 //
-// TypedSpec is used while parsing argv to generate Cmdline (cmdline_match.h)
-// which is the type returned to the user containing the parsed and converted
-// command line values.
+// TypedSpec is used while parsing argv to generate Invocation (cmdline_match.h)
+// which is the type returned to the user, through the public Cmdline alias,
+// containing the parsed and converted command line values.
 
 namespace cmd::internal {
 

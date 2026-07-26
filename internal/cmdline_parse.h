@@ -1106,6 +1106,11 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
         .source = StaticText<M>(source),
     };
 
+    // The three capacity errors below cannot fire as the loop stands: it runs
+    // once per source line, N is count_lines(source), and each pass adds one
+    // line and at most one argument or option. They stand as the bounds check on
+    // that reasoning, since the arrays they guard are fixed size.
+
     // Adds a source line to the parsed spec.
     const auto add_line = [&spec](
                               LineType type, TextRange text, size_t index = 0,
