@@ -20,6 +20,36 @@
 
 namespace cmd_test {
 
+// The spec both test files exercise. One copy keeps the two files asserting
+// against the same declarations, which matters because an option count can
+// agree across two specs whose options differ.
+//
+// The environment name is deliberately namespaced. A spec naming something like
+// SYNC_CONFIG would let a variable that happens to be set in the developer's
+// shell change what the tests measure.
+inline constexpr char kCanonicalSpec[] = R"(
+    sync files.
+
+    _Arguments
+      <source:path>       Source path.
+      <destination:path>  Destination path.
+      <include:path>+     Extra include paths.
+
+    _Options
+      --config/-c=<path>        Config file. [env: CMDLINE_TEST_CONFIG]
+      --format/-f=[json|yaml]   Output format. [default: json]
+      --profile=<name>          Named profile.
+      --tag/-t=<name>+          Repeatable tags.
+      --dry-run                 Validate without copying.
+      --quiet                   Quiet flag. [hidden]
+      --feature>                Toggleable feature flag.
+      --cache=<path>>           Last cache path wins.
+      --first=<name><           First profile wins.
+      --token=                  Access token. [required]
+      --verbose/-v+             Increase verbosity.
+      --old-token=              Old token.
+)";
+
 struct SavedEnv {
     std::string name;
     bool had_value = false;

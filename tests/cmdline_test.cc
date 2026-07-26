@@ -24,27 +24,12 @@ using namespace internal;
 
 namespace {
 
-constexpr char kSpec[] = R"(
-    sync files.
+using cmd_test::kCanonicalSpec;
 
-    _Arguments
-      <source:path>       Source path.
-      <destination:path>  Destination path.
-      <include:path>+     Extra include paths.
-
-    _Options
-      --config/-c=<path>        Config file.
-      --format/-f=[json|yaml]   Output format. [default: json]
-      --tag/-t=<name>+          Repeatable tags.
-      --dry-run                 Validate without copying.
-      --quiet                   Quiet flag. [hidden]
-      --feature>                Toggleable feature.
-      --cache=<path>>           Last cache path wins.
-      --first=<name><           First profile wins.
-      --token=                  Access token. [required]
-      --verbose/-v+             Increase verbosity.
-      --old-token=              Old token.
-)";
+// The canonical spec lives in the shared header. Both test files once carried
+// their own copy, and the copies drifted while every index assertion in each
+// file stayed green because the option counts happened to match.
+constexpr auto& kSpec = kCanonicalSpec;
 
 constexpr char kOverrideSpec[] = R"(
     _Arguments
@@ -292,6 +277,22 @@ size_t final_rail_column(std::string_view output, std::string_view token) {
     return column;
 }
 
+// Returns the declared option with the given long name, so an assertion says
+// which option it means. An index shifts whenever a line is added above it and
+// the assertion stays green while measuring something else. A missing name
+// yields a default Option, which fails the assertion.
+const Option& option_named(
+    const std::vector<Option>& options, std::string_view long_name) {
+    for (const Option& option : options) {
+        if (option.long_name == long_name) {
+            return option;
+        }
+    }
+
+    static const Option kMissing;
+    return kMissing;
+}
+
 // Returns whether rendered output carries anything that would move the cursor
 // rather than fill a column.
 //
@@ -357,7 +358,7 @@ TEST(CmdlineTest, ParserAcceptsCanonicalSpec) {
     std::string help = strip_ansi(rendered_usage<kSpec>("sync"));
 
     EXPECT_EQ(parsed.args().size(), 3);
-    EXPECT_EQ(parsed.opts().size(), 11);
+    EXPECT_EQ(parsed.opts().size(), 12);
     EXPECT_NE(help.find("Arguments\n"), std::string::npos);
     EXPECT_EQ(help.find("_Arguments"), std::string::npos);
     EXPECT_NE(help.find("[--help/-h]"), std::string::npos);
@@ -365,9 +366,13 @@ TEST(CmdlineTest, ParserAcceptsCanonicalSpec) {
     EXPECT_EQ(parsed.args()[0].type_name, "string");
     EXPECT_EQ(parsed.args()[0].face_name, "path");
     EXPECT_TRUE(parsed.args()[2].accepts_many);
-    EXPECT_TRUE(parsed.opts()[4].hidden);
-    EXPECT_TRUE(parsed.opts()[8].required);
-    EXPECT_TRUE(parsed.opts()[9].count_occurrences);
+
+    // Looked up by name rather than by position, so adding a line to the spec
+    // cannot silently re-point these at a neighbouring option.
+    EXPECT_TRUE(option_named(parsed.opts(), "quiet").hidden);
+    EXPECT_TRUE(option_named(parsed.opts(), "token").required);
+    EXPECT_TRUE(option_named(parsed.opts(), "verbose").count_occurrences);
+    EXPECT_FALSE(option_named(parsed.opts(), "dry-run").takes_value);
 }
 
 TEST(CmdlineTest, JoinedSpecsWorkThroughPublicEntryPoint) {
@@ -427,7 +432,7 @@ TEST(CmdlineTest, UsageFormatsExpectedText) {
     EXPECT_EQ(plain.find("+│  --tag/-t=<name>"), std::string::npos);
     EXPECT_EQ(plain.find(">│  --[no-]feature"), std::string::npos);
     EXPECT_NE(plain.find("+│ Repeatable tags."), std::string::npos);
-    EXPECT_NE(plain.find(">│ Toggleable feature."), std::string::npos);
+    EXPECT_NE(plain.find(">│ Toggleable feature flag."), std::string::npos);
     EXPECT_NE(plain.find("│ Output format."), std::string::npos);
 
     size_t help_row   = plain.find("\n │    --help/-h");

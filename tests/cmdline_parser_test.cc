@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "cmdline_test_helpers.h"
 #include "internal/cmdline_check.h"
 
 namespace cmd {
@@ -10,27 +11,7 @@ using namespace internal;
 
 namespace {
 
-constexpr char kSpecText[] = R"(
-    sync files.
-
-    _Arguments
-      <source:path>       Source path.
-      <destination:path>  Destination path.
-      <include:path>+     Extra include paths.
-
-    _Options
-      --config/-c=<path>        Config file. [env: SYNC_CONFIG]
-      --format/-f=[json|yaml]   Output format. [default: json]
-      --profile=<name>          Named profile.
-      --tag/-t=<name>+          Repeatable tags.
-      --dry-run                 Validate without copying.
-      --quiet                   Quiet flag. [hidden]
-      --feature>                Toggleable feature flag.
-      --cache=<path>>           Last cache path wins.
-      --token=                  Access token. [required]
-      --verbose/-v+             Increase verbosity.
-      --old-token=              Old token.
-)";
+using cmd_test::kCanonicalSpec;
 
 // Parses and checks a spec while preserving expected-style errors for tests.
 template <FixedString kSpecText>
@@ -43,22 +24,59 @@ constexpr ParseStatus parse_and_check_spec() {
     }
 }
 
-constexpr auto kParsed = parse_spec<kSpecText>();
+constexpr auto kParsed = parse_spec<kCanonicalSpec>();
 static_assert(kParsed.has_value());
 
 constexpr auto kSpec = *kParsed;
+
+// Looks up a declaration by name rather than by position, so an assertion says
+// which declaration it means. An index re-points when a line is added above it
+// and the assertion stays green while measuring something else. A name matching
+// nothing yields a default entry, which fails the assertion rather than
+// matching a neighbour.
+//
+// Both helpers return one past the last declaration for a miss. A spec needs
+// its
+// `_Arguments` or `_Options` header line to declare anything, so the count is
+// always below the array bound.
+static_assert(kSpec.nopt < kSpec.opts.size());
+static_assert(kSpec.narg < kSpec.args.size());
+
+constexpr const OptSpec& opt_named(std::string_view name) {
+    for (size_t i = 0; i < kSpec.nopt; ++i) {
+        if (kSpec.opts[i].long_name.view(kSpec.source) == name) {
+            return kSpec.opts[i];
+        }
+    }
+    return kSpec.opts[kSpec.nopt];
+}
+
+constexpr const ArgSpec& arg_named(std::string_view name) {
+    for (size_t i = 0; i < kSpec.narg; ++i) {
+        if (kSpec.args[i].name.view(kSpec.source) == name) {
+            return kSpec.args[i];
+        }
+    }
+    return kSpec.args[kSpec.narg];
+}
+
 static_assert(kSpec.narg == 3);
-static_assert(kSpec.nopt == 11);
+static_assert(kSpec.nopt == 12);
 static_assert(kSpec.lines[2].type == LineType::kHeading);
-static_assert(kSpec.args[2].variadic);
-static_assert(kSpec.opts[3].repeat == RepeatPolicy::kAll);
-static_assert(kSpec.opts[5].hidden);
-static_assert(kSpec.opts[6].repeat == RepeatPolicy::kLast);
-static_assert(kSpec.opts[7].repeat == RepeatPolicy::kLast);
-static_assert(kSpec.opts[8].takes_value);
-static_assert(kSpec.opts[8].value_type == ValueType::kString);
-static_assert(kSpec.opts[8].required);
-static_assert(kSpec.opts[9].counting);
+static_assert(arg_named("include").variadic);
+static_assert(opt_named("tag").repeat == RepeatPolicy::kAll);
+static_assert(opt_named("quiet").hidden);
+static_assert(opt_named("feature").repeat == RepeatPolicy::kLast);
+static_assert(opt_named("cache").repeat == RepeatPolicy::kLast);
+static_assert(opt_named("first").repeat == RepeatPolicy::kFirst);
+static_assert(opt_named("token").takes_value);
+static_assert(opt_named("token").value_type == ValueType::kString);
+static_assert(opt_named("token").required);
+static_assert(opt_named("verbose").counting);
+
+// A name the spec does not declare must not match anything.
+static_assert(!opt_named("nonesuch").takes_value);
+static_assert(opt_named("nonesuch").long_name.empty());
 
 // The longest message is what the diagnostic buffer bound is derived from, so
 // pin that the scan actually finds it.
@@ -160,14 +178,19 @@ static_assert(program_basename("").empty());
 
 TEST(CmdlineParserTest, ParsesCompileTimeSpecMetadata) {
     EXPECT_EQ(kSpec.narg, 3);
-    EXPECT_EQ(kSpec.nopt, 11);
+    EXPECT_EQ(kSpec.nopt, 12);
     EXPECT_EQ(kSpec.lines[2].text.view(kSpec.source), "Arguments");
+    EXPECT_EQ(arg_named("source").type.view(kSpec.source), "path");
+    EXPECT_TRUE(arg_named("include").variadic);
+    EXPECT_EQ(opt_named("tag").repeat, RepeatPolicy::kAll);
+    EXPECT_EQ(opt_named("feature").repeat, RepeatPolicy::kLast);
+    EXPECT_TRUE(opt_named("verbose").counting);
+
+    // Declaration order is part of the contract, so it is checked directly
+    // rather than assumed by indexing into the arrays.
     EXPECT_EQ(kSpec.args[0].name.view(kSpec.source), "source");
-    EXPECT_EQ(kSpec.args[0].type.view(kSpec.source), "path");
-    EXPECT_TRUE(kSpec.args[2].variadic);
-    EXPECT_EQ(kSpec.opts[3].repeat, RepeatPolicy::kAll);
-    EXPECT_EQ(kSpec.opts[6].repeat, RepeatPolicy::kLast);
-    EXPECT_TRUE(kSpec.opts[9].counting);
+    EXPECT_EQ(kSpec.args[1].name.view(kSpec.source), "destination");
+    EXPECT_EQ(kSpec.args[2].name.view(kSpec.source), "include");
 }
 
 TEST(CmdlineParserTest, IgnoresInitialBlankLine) {
