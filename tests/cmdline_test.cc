@@ -1176,7 +1176,7 @@ TEST(CmdlineTest, RuntimeErrorContextQuotesArgumentsWithSpaces) {
     auto parsed = try_parse_cmdline<
         R"(
         _Arguments
-          <port>
+          <port:port>
     )",
         TypeList<PortType>>(2, argv);
 
@@ -2649,6 +2649,118 @@ TEST(CmdlineTest, CommentExampleFacadeCompilesAndQueriesValues) {
     EXPECT_EQ(
         parsed->opt<"--tag">(), (std::vector<std::string>{"alpha", "beta"}));
     EXPECT_TRUE(parsed->opt<"--dry-run">());
+}
+
+TEST(CmdlineTest, PositionalTypesComeOnlyFromAnExplicitType) {
+    // A name never contributes a type, so <int> is a string named int and only
+    // <n:int> asks for the integer. Options read the same way, where --int=
+    // takes a string.
+    const char* argv[] = {"tool", "-42", "7", "plain"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <int>     A name that happens to match a type.
+          <n:int>   Explicitly typed.
+          <string>  A name that matches the default type.
+
+        _Options
+          --int=    An option value stays a string.
+    )">(4, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    static_assert(
+        std::is_same_v<
+            std::remove_cvref_t<decltype(parsed->arg<"int">())>, std::string>);
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(parsed->arg<"n">())>, int64_t>);
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(parsed->arg<"string">())>,
+                  std::string>);
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(*parsed->opt<"--int">())>,
+                  std::string>);
+
+    EXPECT_EQ(parsed->arg<"int">(), "-42");
+    EXPECT_EQ(parsed->arg<"n">(), 7);
+    EXPECT_EQ(parsed->arg<"string">(), "plain");
+
+    // A placeholder carries a face under its own name even when its type is a
+    // string.
+    const auto face_of = [&](std::string_view name) {
+        for (const auto& arg : parsed->args()) {
+            if (arg.name == name) {
+                return arg.face_name;
+            }
+        }
+        return std::string("<missing>");
+    };
+
+    EXPECT_EQ(face_of("int"), "int");
+    EXPECT_EQ(face_of("n"), "int");
+    EXPECT_EQ(face_of("string"), "string");
+}
+
+TEST(CmdlineTest, RegisteredTypeNamesDoNotLeakIntoPositionalNames) {
+    // A user-registered type is reached the same way a built-in one is, so
+    // naming an argument after it must not type the argument either.
+    const char* argv[] = {"tool", "not-a-port", "8080", "9090"};
+
+    auto parsed = try_parse_cmdline<
+        R"(
+        _Arguments
+          <port>          A name that matches a registered type.
+          <listen:port>   Explicitly typed.
+          <spare:port>?   Optional and explicitly typed.
+    )",
+        TypeList<PortType>>(4, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    static_assert(
+        std::is_same_v<
+            std::remove_cvref_t<decltype(parsed->arg<"port">())>, std::string>);
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(parsed->arg<"listen">())>, int>);
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(parsed->arg<"spare">())>,
+                  std::optional<int>>);
+
+    EXPECT_EQ(parsed->arg<"port">(), "not-a-port");
+    EXPECT_EQ(parsed->arg<"listen">(), 8080);
+    ASSERT_TRUE(parsed->arg<"spare">().has_value());
+    EXPECT_EQ(*parsed->arg<"spare">(), 9090);
+}
+
+TEST(CmdlineTest, UsageStylesAPlaceholderUnderItsFaceName) {
+    // Faces show up only in colored output, which every other usage assertion
+    // strips, so this one forces color on.
+    const char* argv[] = {"tool", "in.txt", "out.txt", "7"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <input>       Untyped, styled by its own name.
+          <output>      Untyped, styled by its own name.
+          <count:int>   Typed, styled by its type.
+    )">(4, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    const std::string colored =
+        usage_string("tool", {}, parsed->args(), parsed->faces(), true);
+    const std::string plain =
+        usage_string("tool", {}, parsed->args(), parsed->faces(), false);
+
+    // The two semantic faces are distinct colors, and neither is the default
+    // face, so a placeholder losing its face would drop the escape entirely.
+    const auto under_face = [&](std::string_view face, std::string_view text) {
+        return styled(find_face(parsed->faces(), face), text, true);
+    };
+
+    EXPECT_NE(colored.find(under_face("input", "input")), std::string::npos);
+    EXPECT_NE(colored.find(under_face("output", "output")), std::string::npos);
+    EXPECT_NE(colored.find(under_face("int", "count")), std::string::npos);
+    EXPECT_EQ(strip_ansi(colored), plain);
 }
 
 TEST(CmdlineTest, UnknownTypeNamesFallbackToStrings) {

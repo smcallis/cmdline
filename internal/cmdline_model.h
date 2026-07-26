@@ -20,6 +20,13 @@
 namespace cmd::internal {
 
 // Describes one positional argument declared by a command-line spec.
+//
+// `type_name` and `face_name` look alike and are not. The first is the C++ type
+// resolved for this argument, which callers read through args() and nothing in
+// the library displays. The second is what usage styles and prints: the written
+// `:type` when there is one, the argument's own name otherwise. They match for a
+// typed argument and differ for an untyped one, whose type is a string while its
+// name carries the face.
 struct PosArg {
     std::string name;
     std::string type_name{kDefaultTypeName};
@@ -57,7 +64,9 @@ struct PosArg {
     }
 };
 
-// Describes one option or switch declared by a command-line spec.
+// Describes one option or switch declared by a command-line spec. `type_name`
+// is the resolved C++ type for callers reading opts(), while value_face_name
+// and value_label_name are what usage styles and prints.
 struct Option {
     std::string long_name;
     std::string short_name;

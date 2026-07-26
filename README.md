@@ -358,6 +358,13 @@ Types convert raw strings into C++ values. Built-in types are:
 Unknown type names fall back to `string`, which means type names can also be
 used as semantic labels for styling.
 
+A positional argument takes its type only from `:type`, so `<int>` is a string
+named `int` and `<n:int>` is the integer. Renaming an argument therefore never
+changes what its accessor returns. Options work the same way: a value is a
+string unless a `<type>` placeholder says otherwise. Styling is chosen by the
+`:type` when there is one and by the name otherwise, so `<n:int>` styles as an
+`int` while `<output>` styles as an `output` and holds a string.
+
 A custom type is a struct or class with this contract:
 
 ```cpp

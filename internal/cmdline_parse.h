@@ -215,6 +215,18 @@ struct ParsedSpec {
         if (arg.type) {
             return arg.type.view(source);
         }
+        return kDefaultTypeName;
+    }
+
+    // Returns the face name for one positional argument: the written `:type`
+    // when there is one, and the argument's own name otherwise. A name matching
+    // no registered type has a face of its own, which is how `<output>` styles
+    // while holding a string.
+    constexpr std::string_view arg_face_name(size_t index) const {
+        const ArgSpec& arg = args[index];
+        if (arg.type) {
+            return arg_type_name(index);
+        }
         return arg.name.view(source);
     }
 

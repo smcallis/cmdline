@@ -514,8 +514,8 @@ class Invocation {
     }
 
     // Converts one compile-time positional argument into runtime metadata. The
-    // selected Type contributes the C++ type name, while the original spec type
-    // name remains available as the face name for usage styling.
+    // selected Type gives the C++ type name; the face comes from the written
+    // `:type`, or from the argument's own name when the spec wrote none.
     template <size_t kIndex>
     static PosArg make_arg() {
         using Type             = typename Spec::template ArgType<kIndex>;
@@ -525,7 +525,7 @@ class Invocation {
         arg.name         = to_string(spec.name);
         arg.type_name    = std::string(Type::name);
         arg.value_label  = arg.name;
-        arg.face_name    = std::string(Spec::raw.arg_type_name(kIndex));
+        arg.face_name    = std::string(Spec::raw.arg_face_name(kIndex));
         arg.description  = to_description(spec.description);
         arg.accepts_many = spec.variadic;
         arg.required     = spec.required;

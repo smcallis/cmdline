@@ -106,10 +106,11 @@ namespace cmd {
 //       `<name:type>*`  Final zero-or-more variadic typed argument
 //
 //     `?`, `+`, and `*` arguments must be last. `?` accepts zero or one value,
-//     `+` accepts one or more values, and `*` accepts zero or more values. If
-//     an argument name matches a registered type name, `<path>` is shorthand
-//     for `<path:path>`. To use that name as a string argument, write
-//     `<path:string>`.
+//     `+` accepts one or more values, and `*` accepts zero or more values. An
+//     argument's type comes only from `:type`, so renaming one never changes
+//     what its accessor returns. Styling is chosen by the `:type` when there is
+//     one and by the name otherwise, which is how `<output>` is styled while
+//     holding a string.
 //
 //   Options and switches
 //     Options have this general form.
