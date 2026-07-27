@@ -523,6 +523,9 @@ inline void append_spaces(std::string& output, size_t current, size_t target) {
 struct Span {
     std::string_view face;
     std::string text;
+
+    Span(std::string_view span_face, std::string_view span_text)
+        : face(span_face), text(span_text) {}
 };
 using Token = std::vector<Span>;
 
@@ -550,7 +553,7 @@ inline Token help_token() {
 inline Token arg_usage_token(const PosArg& arg) {
     Token token{
         {"cmdline-arg-bracket", "<"     },
-        {arg.face_name,         arg.name},
+        {arg.face_name,         arg.name()},
         {"cmdline-arg-bracket", ">"     },
     };
     if (char marker = arg.marker(); marker != '\0') {
@@ -571,7 +574,7 @@ inline void append_choices(Token& token, const Option& option) {
 
 // Appends the option value placeholder to a token.
 inline void append_value_label(Token& token, const Option& option) {
-    if (!option.takes_value) {
+    if (!option.takes_value()) {
         return;
     }
 
@@ -582,12 +585,12 @@ inline void append_value_label(Token& token, const Option& option) {
         return;
     }
 
-    if (option.value_label_name.empty()) {
+    if (option.value_label_name().empty()) {
         return;
     }
 
     token.push_back({"cmdline-opt-value-bracket", "<"});
-    token.push_back({option.value_face_name, option.value_label_name});
+    token.push_back({option.value_face_name, option.value_label_name()});
     token.push_back({"cmdline-opt-value-bracket", ">"});
 }
 
@@ -596,7 +599,7 @@ inline void append_long_form(Token& token, const Option& option) {
     if (option.has_negative_form()) {
         token.push_back({"cmdline-opt-name", "--"});
         token.push_back({"cmdline-opt-toggle", "[no-]"});
-        token.push_back({"cmdline-opt-name", option.long_name});
+        token.push_back({"cmdline-opt-name", option.long_name()});
         return;
     }
     token.push_back({"cmdline-opt-name", option.long_form()});
@@ -605,17 +608,17 @@ inline void append_long_form(Token& token, const Option& option) {
 // Returns the option spelling used in generated usage text.
 inline Token option_usage_token(const Option& option) {
     Token token;
-    if (!option.long_name.empty()) {
+    if (!option.long_name().empty()) {
         append_long_form(token, option);
-        if (!option.short_name.empty()) {
+        if (!option.short_name().empty()) {
             token.push_back({"cmdline-opt-separator", "/"});
-            token.push_back({"cmdline-opt-name", "-" + option.short_name});
+            token.push_back({"cmdline-opt-name", option.short_form()});
         }
     } else {
-        token.push_back({"cmdline-opt-name", "-" + option.short_name});
+        token.push_back({"cmdline-opt-name", option.short_form()});
     }
 
-    if (option.takes_value) {
+    if (option.takes_value()) {
         token.push_back({"cmdline-opt-value-separator", "="});
         append_value_label(token, option);
     }
@@ -624,7 +627,7 @@ inline Token option_usage_token(const Option& option) {
 
 // Returns the option repeat marker used in generated usage text.
 inline Token option_repeat_token(const Option& option) {
-    switch (option.repeat) {
+    switch (option.repeat()) {
         case RepeatPolicy::kAll:
             return {
                 {"cmdline-opt-repeat", "+"}
@@ -665,7 +668,7 @@ inline size_t option_description_rail_column(
         }
 
         const Option& option = opts[line.index];
-        if (!option.hidden) {
+        if (!option.hidden()) {
             column = std::max(
                 column,
                 line.indent + token_width(option_usage_token(option)) + 2);
@@ -685,7 +688,7 @@ inline size_t option_attribute_column(
         }
 
         const Option& option = opts[line.index];
-        if (!option.hidden && !option.default_value.empty()) {
+        if (!option.hidden() && !option.default_value.empty()) {
             column = std::max(
                 column, rail_col + 3 + display_width(option.description) + 2);
         }
@@ -847,7 +850,7 @@ struct UsageWriter {
                 break;
 
             case LineType::kOption:
-                if (!opts[line.index].hidden) {
+                if (!opts[line.index].hidden()) {
                     append_option(opts[line.index], line.indent);
                 } else {
                     reset_option_detail();

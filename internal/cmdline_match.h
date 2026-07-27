@@ -72,7 +72,7 @@ inline std::vector<std::string> split_choices(std::string_view text) {
 // on commas, while scalar options preserve the whole string.
 inline std::vector<std::string> fallback_values(
     const Option& option, std::string_view text) {
-    if (option.takes_value && option.repeat == RepeatPolicy::kAll) {
+    if (option.takes_value() && option.repeat() == RepeatPolicy::kAll) {
         return split_text(text, ',');
     }
     return {std::string(text)};
@@ -116,9 +116,9 @@ inline std::vector<ArgvToken> argv_tokens(int argc, const char* const argv[]) {
 inline std::string option_value_context(
     const Option& option, const ValueLocation& location) {
     if (location.origin == ValueOrigin::kEnvironment &&
-        !option.env_name.empty()) {
+        !option.env_name().empty()) {
         std::string context = "environment variable ";
-        context += option.env_name;
+        context += option.env_name();
         return context;
     }
 
@@ -320,7 +320,7 @@ class Invocation {
     CmdlineError missing_argument_error(const PosArg& arg) const {
         return make_error(
             ErrorCode::kUnderflow,
-            subject_info(CmdlineErrorType::kMissingArgument, arg.name),
+            subject_info(CmdlineErrorType::kMissingArgument, arg.name()),
             static_cast<size_t>(_argc));
     }
 
@@ -419,11 +419,11 @@ class Invocation {
     // --long, -s, and --no-long, so each spelling names the same index.
     void index_option(size_t index) {
         const Option& option = _opts[index];
-        if (!option.long_name.empty()) {
+        if (!option.long_name().empty()) {
             _option_index.insert_or_assign(option.long_form(), index);
         }
 
-        if (!option.short_name.empty()) {
+        if (!option.short_name().empty()) {
             _option_index.insert_or_assign(option.short_form(), index);
         }
 
@@ -474,48 +474,36 @@ class Invocation {
     // `:type`, or from the argument's own name when the spec wrote none.
     template <size_t kIndex>
     static PosArg make_arg() {
-        using Type             = typename Spec::template ArgType<kIndex>;
-        constexpr ArgSpec spec = Spec::arg_spec(kIndex);
+        using Type = typename Spec::template ArgType<kIndex>;
 
         PosArg arg;
-        arg.name         = to_string(spec.name);
-        arg.type_name    = std::string(Type::name);
-        arg.face_name    = std::string(Spec::raw.arg_face_name(kIndex));
-        arg.description  = to_description(spec.description);
-        arg.accepts_many = spec.variadic;
-        arg.required     = spec.required;
+        arg.spec        = Spec::arg_spec(kIndex);
+        arg.source      = Spec::raw.source.view();
+        arg.type_name   = Type::name;
+        arg.face_name   = Spec::raw.arg_face_name(kIndex);
+        arg.description = to_description(arg.spec.description);
         return arg;
     }
 
-    // Converts one compile-time option into runtime metadata. Choices are
-    // runtime string values, so they deliberately override the resolved type
-    // display metadata back to the default string type.
+    // Converts one compile-time option into runtime metadata. A choice option
+    // has no written type, so it resolves to the string type on its own; the
+    // resolved metadata needs no override.
     template <size_t kIndex>
     static Option make_option() {
-        using Type             = typename Spec::template OptType<kIndex>;
-        constexpr OptSpec spec = Spec::opt_spec(kIndex);
+        using Type = typename Spec::template OptType<kIndex>;
 
         Option option;
-        option.long_name        = to_string(spec.long_name);
-        option.short_name       = to_string(spec.short_name);
-        option.description      = to_description(spec.description);
-        option.type_name        = std::string(Type::name);
-        option.value_label_name = to_string(spec.value_name);
-        option.default_value =
-            to_default_value(spec.default_value, spec.default_quoted);
-        option.env_name        = to_string(spec.env_name);
-        option.value_face_name = std::string(Spec::raw.opt_type_name(kIndex));
-        if (!spec.choices.empty()) {
-            option.choices          = split_choices(to_string(spec.choices));
-            option.type_name        = std::string(kDefaultTypeName);
-            option.value_label_name = "";
-            option.value_face_name  = std::string(kDefaultTypeName);
+        option.spec            = Spec::opt_spec(kIndex);
+        option.source          = Spec::raw.source.view();
+        option.type_name       = Type::name;
+        option.value_face_name = Spec::raw.opt_type_name(kIndex);
+        option.description      = to_description(option.spec.description);
+        option.default_value    = to_default_value(
+            option.spec.default_value, option.spec.default_quoted);
+        if (option.spec.choices) {
+            option.choices = split_choices(
+                std::string(option.spec.choices.view(option.source)));
         }
-        option.repeat            = spec.repeat;
-        option.takes_value       = spec.takes_value;
-        option.count_occurrences = spec.counting;
-        option.required          = spec.required;
-        option.hidden            = spec.hidden;
         return option;
     }
 
@@ -674,7 +662,7 @@ class Invocation {
 
             std::string short_token     = short_option_token(token[pos]);
             std::optional<size_t> index = find_option_index(short_token);
-            if (!index || _opts[*index].takes_value) {
+            if (!index || _opts[*index].takes_value()) {
                 return false;
             }
         }
@@ -749,7 +737,7 @@ class Invocation {
 
         const Option& option = _opts[*index];
         RawOpt& raw          = _raw.opts[*index];
-        if (!option.takes_value) {
+        if (!option.takes_value()) {
             return consume_switch_option(
                 option, raw, option_token, inline_value);
         }
@@ -832,7 +820,7 @@ class Invocation {
         const PosArg& arg = args[_arg_index];
         RawArg& raw       = _raw.args[_arg_index];
         raw.values.push_back({std::string(token), argv_location()});
-        if (!arg.accepts_many) {
+        if (!arg.accepts_many()) {
             ++_arg_index;
         }
         return {};
@@ -843,14 +831,14 @@ class Invocation {
     Expected<void, CmdlineError> set_switch(
         const Option& option, RawOpt& raw, bool enabled,
         const ValueLocation& location) {
-        if (option.count_occurrences) {
+        if (option.count_occurrences()) {
             raw.is_set    = true;
             raw.specified = true;
             raw.count     = std::min(raw.count + 1, kMaxOccurrences);
             return {};
         }
 
-        if (option.repeat == RepeatPolicy::kError && raw.count != 0) {
+        if (option.repeat() == RepeatPolicy::kError && raw.count != 0) {
             return Unexpected(make_error(
                 ErrorCode::kAlreadySet,
                 subject_info(
@@ -858,7 +846,7 @@ class Invocation {
                 location));
         }
 
-        if (option.repeat == RepeatPolicy::kFirst && raw.count != 0) {
+        if (option.repeat() == RepeatPolicy::kFirst && raw.count != 0) {
             raw.specified = true;
             return {};
         }
@@ -878,7 +866,7 @@ class Invocation {
     Expected<void, CmdlineError> set_value(
         const Option& option, RawOpt& raw, std::string value,
         ValueLocation location) {
-        if (option.repeat == RepeatPolicy::kError && raw.is_set) {
+        if (option.repeat() == RepeatPolicy::kError && raw.is_set) {
             return Unexpected(make_error(
                 ErrorCode::kAlreadySet,
                 subject_info(
@@ -886,13 +874,13 @@ class Invocation {
                 location));
         }
 
-        if (option.repeat == RepeatPolicy::kFirst && raw.is_set) {
+        if (option.repeat() == RepeatPolicy::kFirst && raw.is_set) {
             raw.specified = true;
             raw.count     = std::min(raw.count + 1, kMaxOccurrences);
             return {};
         }
 
-        if (option.repeat == RepeatPolicy::kLast && raw.is_set) {
+        if (option.repeat() == RepeatPolicy::kLast && raw.is_set) {
             raw.values.clear();
         }
 
@@ -939,7 +927,7 @@ class Invocation {
         }
 
         std::optional<size_t> index = find_option_index(token);
-        return index.has_value() && _opts[*index].takes_value;
+        return index.has_value() && _opts[*index].takes_value();
     }
 
     // Returns whether a short-switch block asks for help. Every other letter
@@ -1142,7 +1130,7 @@ inline OwnedOptionValues environment_values(
     const Option& option, std::string_view value) {
     return fallback_option_values(
         option, value, [&option](std::string_view whole) {
-            return ValueLocation::environment(option.env_name, whole);
+            return ValueLocation::environment(option.env_name(), whole);
         });
 }
 
@@ -1168,7 +1156,7 @@ Expected<std::vector<typename Type::type>, CmdlineError> parse_arg_values(
     for (const RawValue& raw_value : raw.values) {
         Expected<typename Type::type, CmdlineError> value =
             parse_typed_value<Type>(
-                arg.name, raw_value.text, raw_value.location);
+                arg.name(), raw_value.text, raw_value.location);
         if (!value) {
             return Unexpected(value.error());
         }
@@ -1222,8 +1210,8 @@ Invocation<Spec>::parse_option_values(
         return parse_option_value_view<Type>(option, option_values.values);
     }
 
-    if (!option.env_name.empty()) {
-        if (const char* value = std::getenv(option.env_name.c_str())) {
+    if (!option.env_name().empty()) {
+        if (const char* value = std::getenv(std::string(option.env_name()).c_str())) {
             OwnedOptionValues env = environment_values(option, value);
             Expected<std::vector<typename Type::type>, CmdlineError> parsed =
                 parse_option_value_view<Type>(option, env.view());
@@ -1231,7 +1219,7 @@ Invocation<Spec>::parse_option_values(
                 return parsed;
             }
 
-            if (option.default_value.empty() && option.required) {
+            if (option.default_value.empty() && option.required()) {
                 return Unexpected(parsed.error());
             }
 
@@ -1273,7 +1261,7 @@ Invocation<Spec>::parse_arg_data() const {
         }
 
         auto value = parse_typed_value<Type>(
-            arg.name, raw.values.front().text, raw.values.front().location);
+            arg.name(), raw.values.front().text, raw.values.front().location);
         if (!value) {
             return Unexpected(value.error());
         }

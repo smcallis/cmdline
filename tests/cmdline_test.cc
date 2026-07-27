@@ -310,7 +310,7 @@ size_t final_rail_column(std::string_view output, std::string_view token) {
 const Option& option_named(
     const std::vector<Option>& options, std::string_view long_name) {
     for (const Option& option : options) {
-        if (option.long_name == long_name) {
+        if (option.long_name() == long_name) {
             return option;
         }
     }
@@ -388,17 +388,17 @@ TEST(CmdlineTest, ParserAcceptsCanonicalSpec) {
     EXPECT_NE(help.find("Arguments\n"), std::string::npos);
     EXPECT_EQ(help.find("_Arguments"), std::string::npos);
     EXPECT_NE(help.find("[--help/-h]"), std::string::npos);
-    EXPECT_EQ(parsed.args()[0].name, "source");
+    EXPECT_EQ(parsed.args()[0].name(), "source");
     EXPECT_EQ(parsed.args()[0].type_name, "string");
     EXPECT_EQ(parsed.args()[0].face_name, "path");
-    EXPECT_TRUE(parsed.args()[2].accepts_many);
+    EXPECT_TRUE(parsed.args()[2].accepts_many());
 
     // Looked up by name rather than by position, so adding a line to the spec
     // cannot silently re-point these at a neighbouring option.
-    EXPECT_TRUE(option_named(parsed.opts(), "quiet").hidden);
-    EXPECT_TRUE(option_named(parsed.opts(), "token").required);
-    EXPECT_TRUE(option_named(parsed.opts(), "verbose").count_occurrences);
-    EXPECT_FALSE(option_named(parsed.opts(), "dry-run").takes_value);
+    EXPECT_TRUE(option_named(parsed.opts(), "quiet").hidden());
+    EXPECT_TRUE(option_named(parsed.opts(), "token").required());
+    EXPECT_TRUE(option_named(parsed.opts(), "verbose").count_occurrences());
+    EXPECT_FALSE(option_named(parsed.opts(), "dry-run").takes_value());
 }
 
 TEST(CmdlineTest, JoinedSpecsWorkThroughPublicEntryPoint) {
@@ -783,9 +783,9 @@ TEST(CmdlineTest, ParserStripsCommonLeadingWhitespace) {
     )">();
 
     ASSERT_EQ(parsed.args().size(), 1);
-    EXPECT_EQ(parsed.args()[0].name, "input");
+    EXPECT_EQ(parsed.args()[0].name(), "input");
     ASSERT_EQ(parsed.opts().size(), 1);
-    EXPECT_EQ(parsed.opts()[0].long_name, "dry-run");
+    EXPECT_EQ(parsed.opts()[0].long_name(), "dry-run");
 }
 
 TEST(CmdlineTest, MatchesShortSwitchBlocksAndRepeatOptions) {
@@ -2953,8 +2953,8 @@ TEST(CmdlineTest, PositionalTypesComeOnlyFromAnExplicitType) {
     // string.
     const auto face_of = [&](std::string_view name) {
         for (const auto& arg : parsed->args()) {
-            if (arg.name == name) {
-                return arg.face_name;
+            if (arg.name() == name) {
+                return std::string(arg.face_name);
             }
         }
         return std::string("<missing>");
