@@ -96,20 +96,24 @@ constexpr size_t caret_pad(std::string_view message) {
     return caret - (line == std::string_view::npos ? 0 : line + 1);
 }
 
-// The caret pad is terminal columns, so a non-ASCII description must not push
-// it right by one per extra byte. Two accented characters sit before the tag.
-static_assert(
-    caret_pad(
-        make_static_assert_message<
-            FixedString("\n--o=<v>  descripción [bad: x]\n"), 1, 23,
-            ParseError::kUnknownOptionTag>()
-            .view()) == 21);
 // The worst case pairs the longest message with a spec line wide enough to push
 // the caret far to the right. An undersized buffer truncates it mid-word.
 static_assert(!make_static_assert_message<
                    FixedString("\n--config=  Config [env: 9bad]\n"), 1, 25,
                    ParseError::kInvalidEnvName>()
                    .overflowed);
+
+// The caret pad is terminal columns, so a non-ASCII description must not push it
+// right by one per extra byte. The message is still generated at compile time;
+// only the padding is measured at runtime, since a constexpr string_view search
+// over it is rejected by some standard libraries.
+TEST(CmdlineParserTest, CaretPadIsMeasuredInTerminalColumns) {
+    constexpr auto message = make_static_assert_message<
+        FixedString("\n--o=<v>  descripción [bad: x]\n"), 1, 23,
+        ParseError::kUnknownOptionTag>();
+    // Two accented characters sit before the tag.
+    EXPECT_EQ(caret_pad(message.view()), 21u);
+}
 #endif
 
 // A stray lead byte must not swallow the printable text after it, since a file
