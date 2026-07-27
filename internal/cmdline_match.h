@@ -448,42 +448,25 @@ class Invocation {
         return std::string(range.view(Spec::raw.source));
     }
 
-    // Copies a description range while unescaping literal brackets.
-    static std::string to_description(TextRange range) {
+    // Copies a range while dropping the backslash ahead of any escapable
+    // character.
+    static std::string unescaped(TextRange range, std::string_view escapable) {
         std::string_view text = range.view(Spec::raw.source);
         std::string output;
         output.reserve(text.size());
-
-        for (size_t index = 0; index < text.size(); ++index) {
-            if (text[index] == '\\' && index + 1 < text.size() &&
-                (text[index + 1] == '[' || text[index + 1] == ']')) {
-                output.push_back(text[index + 1]);
-                ++index;
-                continue;
-            }
-
-            output.push_back(text[index]);
-        }
+        unescape_into(
+            text, escapable, [&output](char ch) { output.push_back(ch); });
         return output;
     }
 
-    // Copies a default value range while unescaping quoted default escapes.
+    // Copies a description range, where a bracket may be escaped.
+    static std::string to_description(TextRange range) {
+        return unescaped(range, kDescriptionEscapes);
+    }
+
+    // Copies a default value range, where only a quoted default escapes.
     static std::string to_default_value(TextRange range, bool unescape) {
-        std::string_view text = range.view(Spec::raw.source);
-        std::string output;
-        output.reserve(text.size());
-
-        for (size_t index = 0; index < text.size(); ++index) {
-            if (unescape && text[index] == '\\' && index + 1 < text.size() &&
-                (text[index + 1] == '"' || text[index + 1] == '\\')) {
-                output.push_back(text[index + 1]);
-                ++index;
-                continue;
-            }
-
-            output.push_back(text[index]);
-        }
-        return output;
+        return unescaped(range, unescape ? kQuotedDefaultEscapes : "");
     }
 
     // Converts one compile-time positional argument into runtime metadata. The

@@ -105,6 +105,35 @@ inline constexpr bool is_control_code_point(char32_t code) {
     return code < 0x20 || code == 0x7F || (code >= 0x80 && code <= 0x9F);
 }
 
+// The characters a description may escape, so a literal bracket can sit in text
+// that would otherwise open a tag.
+inline constexpr std::string_view kDescriptionEscapes = "[]";
+
+// The characters a quoted default value may escape.
+inline constexpr std::string_view kQuotedDefaultEscapes = "\"\\";
+
+// Copies `text` while dropping the backslash ahead of any character in
+// `escapable`, handing each resulting character to `emit`. An empty set copies
+// the text through untouched.
+//
+// A default value is checked while the spec compiles and parsed again when argv
+// is read, and the two have to see the same string. One definition of the rule
+// is what makes that true; a second copy is free to drift.
+template <typename Emit>
+constexpr void unescape_into(
+    std::string_view text, std::string_view escapable, Emit emit) {
+    for (size_t index = 0; index < text.size(); ++index) {
+        if (text[index] == '\\' && index + 1 < text.size() &&
+            escapable.find(text[index + 1]) != std::string_view::npos) {
+            emit(text[index + 1]);
+            ++index;
+            continue;
+        }
+
+        emit(text[index]);
+    }
+}
+
 // Hashes a name by its text so a lookup can pass a view.
 //
 // Without this, every lookup in a map keyed by std::string builds a string just
