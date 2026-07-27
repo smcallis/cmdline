@@ -1086,6 +1086,24 @@ TEST(CmdlineTest, TryParseCmdlineReportsEnvAndDefaultTypedValueContext) {
     std::optional<int> port = env->opt<"--port">();
     EXPECT_FALSE(port);
     ASSERT_EQ(env->warnings().size(), 1);
+
+    // The same invalid value on a required option with no default is the reason
+    // the option cannot be satisfied, so it is the error rather than a warning
+    // that a bare missing-value message would then hide.
+    auto required = try_parse_cmdline<
+        R"(
+        _Options
+          --port=<port>  Listen port. [env: CMDLINE_PORT] [required]
+    )",
+        EnvTypes>(1, argv);
+
+    ASSERT_FALSE(required);
+    EXPECT_EQ(required.error().code, ErrorCode::kBadArgument);
+    EXPECT_EQ(
+        cmdline_error_message(required.error()),
+        "'bad' is not a valid port for environment variable CMDLINE_PORT: "
+        "invalid port");
+
     EXPECT_EQ(
         cmdline_error_message(env->warnings()[0]),
         "'bad' is not a valid port for environment variable CMDLINE_PORT: "

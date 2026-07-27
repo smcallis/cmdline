@@ -1206,7 +1206,13 @@ parse_option_value_view(const Option& option, OptionValueView raw) {
     return result;
 }
 
-// Parses option values and treats invalid environment fallbacks as absent.
+// Parses option values, resolving argv, environment, and default in that order.
+//
+// An invalid environment value is a warning rather than an error while another
+// source can still satisfy the option, since a stale variable should not fail a
+// program that has a default. When no default is set and the option is
+// required, the invalid value is the reason the option cannot be satisfied, so
+// its parse error is reported rather than a bare missing value.
 template <typename Spec>
 template <SpecType Type>
 Expected<std::vector<typename Type::type>, CmdlineError>
@@ -1223,6 +1229,10 @@ Invocation<Spec>::parse_option_values(
                 parse_option_value_view<Type>(option, env.view());
             if (parsed) {
                 return parsed;
+            }
+
+            if (option.default_value.empty() && option.required) {
+                return Unexpected(parsed.error());
             }
 
             warn(parsed.error());
@@ -1431,12 +1441,12 @@ bool Invocation<Spec>::set() const {
 // Converts runtime parse state into typed accessor data.
 //
 // Conversion reports the first failure in a fixed order: options in declaration
-// order, then positional arguments in declaration order. This is what lets a bad
-// option value be reported ahead of a positional the user omitted, which is the
-// ordering this pass was built to give.
+// order, then positional arguments in declaration order. This is what lets a
+// bad option value be reported ahead of a positional the user omitted, which is
+// the ordering this pass was built to give.
 //
-// It is not a general "typed before omitted" rule. Because options come first, a
-// required option with no value from any source is reported before a bad
+// It is not a general "typed before omitted" rule. Because options come first,
+// a required option with no value from any source is reported before a bad
 // positional value the user actually typed. Only one error is reported per
 // parse, and which of several bad or missing values gets named follows this
 // fixed order rather than where they sit on the command line.
