@@ -406,61 +406,37 @@ class Invocation {
         return "";
     }
 
-    // Finds the declared option index matched by one argv token. Accepted
-    // spellings first resolve to a canonical token, then canonical tokens map
-    // to the stable option index used by raw state and typed data tuples.
+    // Finds the declared option index matched by one argv token.
     std::optional<size_t> find_option_index(std::string_view token) const {
-        auto name = _option_names.find(std::string(token));
-        if (name == _option_names.end()) {
+        auto found = _option_index.find(token);
+        if (found == _option_index.end()) {
             return {};
         }
-
-        auto option = _option_index.find(name->second);
-        if (option == _option_index.end() || option->second >= _opts.size()) {
-            return {};
-        }
-
-        return option->second;
+        return found->second;
     }
 
-    // Returns the canonical lookup token for an option.
-    static std::string canonical_token(const Option& option) {
-        if (!option.long_name.empty()) {
-            return option.long_form();
-        }
-        return option.short_form();
-    }
-
-    // Adds one accepted argv token to the canonical-token map. This keeps
-    // --long, -s, and --no-long spellings from needing separate option records.
-    void index_token(std::string token, const std::string& canonical) {
-        _option_names.insert_or_assign(std::move(token), canonical);
-    }
-
-    // Adds all accepted argv spellings for one option to the lookup maps.
+    // Adds every argv spelling one option answers to. One option record serves
+    // --long, -s, and --no-long, so each spelling names the same index.
     void index_option(size_t index) {
-        const Option& option  = _opts[index];
-        std::string canonical = canonical_token(option);
-        _option_index.insert_or_assign(canonical, index);
+        const Option& option = _opts[index];
+        if (!option.long_name.empty()) {
+            _option_index.insert_or_assign(option.long_form(), index);
+        }
 
-        index_token(canonical, canonical);
         if (!option.short_name.empty()) {
-            index_token(option.short_form(), canonical);
+            _option_index.insert_or_assign(option.short_form(), index);
         }
 
         if (option.has_negative_form()) {
-            index_token(option.negative_form(), canonical);
+            _option_index.insert_or_assign(option.negative_form(), index);
         }
     }
 
-    // Builds token lookup maps after all options have been materialized. The
-    // matcher then does bounded hash lookups instead of scanning every option
-    // for every argv token.
+    // Builds the token lookup after all options have been materialized, so the
+    // matcher does one hash lookup per token rather than scanning every option.
     void index_options() {
         _option_index.clear();
-        _option_names.clear();
-        _option_index.reserve(_opts.size());
-        _option_names.reserve(_opts.size() * 3);
+        _option_index.reserve(_opts.size() * 3);
 
         for (size_t index = 0; index < _opts.size(); ++index) {
             index_option(index);
@@ -1063,8 +1039,10 @@ class Invocation {
     std::vector<Option> _opts;
 
     // Lookup indexes used while matching argv option tokens.
-    std::unordered_map<std::string, size_t> _option_index;
-    std::unordered_map<std::string, std::string> _option_names;
+    // Every accepted spelling to the index of the option it names. Indices come
+    // from a loop over _opts, so one found here is always in range.
+    std::unordered_map<std::string, size_t, TextHash, std::equal_to<>>
+        _option_index;
 
     // Runtime formatting policy and raw parse state.
     FaceMap _faces;

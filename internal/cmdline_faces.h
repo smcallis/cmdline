@@ -30,7 +30,8 @@ struct UsageFace {
 namespace cmd::internal {
 
 // Maps face names to terminal styles.
-using FaceMap = std::unordered_map<std::string, fmt::text_style>;
+using FaceMap =
+    std::unordered_map<std::string, fmt::text_style, TextHash, std::equal_to<>>;
 
 // Returns true when a style has no foreground, background, or emphasis.
 inline bool empty_style(fmt::text_style style) {
@@ -49,7 +50,7 @@ inline std::string styled(
 
 // Returns the style for `name`, or an empty style when no face is defined.
 inline fmt::text_style find_face(const FaceMap& faces, std::string_view name) {
-    auto found = faces.find(std::string(name));
+    auto found = faces.find(name);
     return found == faces.end() ? fmt::text_style{} : found->second;
 }
 

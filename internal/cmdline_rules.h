@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string_view>
 
 #include "cmdline_utils.h"
@@ -103,6 +104,19 @@ inline constexpr bool uses_only_help_names(
 inline constexpr bool is_control_code_point(char32_t code) {
     return code < 0x20 || code == 0x7F || (code >= 0x80 && code <= 0x9F);
 }
+
+// Hashes a name by its text so a lookup can pass a view.
+//
+// Without this, every lookup in a map keyed by std::string builds a string just
+// to hash it. Argv token lookup and face lookup both run per token, and one
+// runs per byte of a short switch block.
+struct TextHash {
+    using is_transparent = void;
+
+    size_t operator()(std::string_view text) const {
+        return std::hash<std::string_view>{}(text);
+    }
+};
 
 // Returns true when an argv token should be quoted in diagnostics.
 inline constexpr bool needs_cmdline_quote(std::string_view token) {
