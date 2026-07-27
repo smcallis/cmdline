@@ -562,10 +562,18 @@ constexpr ParseStatus parse_value_spec(
         return {};
     }
 
-    // Value spec is being given. If the next byte is not '<' or '[', the option
-    // takes an unconstrained string and the remaining text is description.
-    option.takes_value = true;
-    if (cursor.peek() == '\0' || is_horizontal_space(cursor.peek())) {
+    // A value spec is being given. With no type or choice list the option takes
+    // an unconstrained string and the rest of the line is description. Any of
+    // the three repeat markers may sit directly on the '=' for the repeat
+    // grammar that follows to read, so `--tag=+` collects a vector and
+    // `--tag=<` keeps the first value. A '<' opens a type placeholder only when
+    // an identifier follows it, the one reading of these bytes that is not a
+    // bare string value.
+    option.takes_value    = true;
+    const char next       = cursor.peek();
+    const bool opens_type = next == '<' && is_identifier_head(cursor.peek(1));
+    if (next == '\0' || is_horizontal_space(next) ||
+        (is_oneof(next, "+<>") && !opens_type)) {
         option.value_type = ValueType::kString;
         return {};
     }

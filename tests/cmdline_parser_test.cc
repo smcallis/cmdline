@@ -103,10 +103,10 @@ static_assert(!make_static_assert_message<
                    ParseError::kInvalidEnvName>()
                    .overflowed);
 
-// The caret pad is terminal columns, so a non-ASCII description must not push it
-// right by one per extra byte. The message is still generated at compile time;
-// only the padding is measured at runtime, since a constexpr string_view search
-// over it is rejected by some standard libraries.
+// The caret pad is terminal columns, so a non-ASCII description must not push
+// it right by one per extra byte. The message is still generated at compile
+// time; only the padding is measured at runtime, since a constexpr string_view
+// search over it is rejected by some standard libraries.
 TEST(CmdlineParserTest, CaretPadIsMeasuredInTerminalColumns) {
     constexpr auto message = make_static_assert_message<
         FixedString("\n--o=<v>  descripción [bad: x]\n"), 1, 23,
@@ -852,6 +852,59 @@ TEST(CmdlineParserTest, AcceptsRepeatMarkerInDescriptionAfterWhitespace) {
     EXPECT_EQ(spec->opts[0].repeat, RepeatPolicy::kAll);
     EXPECT_EQ(
         spec->opts[0].description.view(spec->source), "+ increases logging.");
+}
+
+TEST(CmdlineParserTest, AcceptsRepeatMarkerOnBareEqualsValue) {
+    constexpr auto collect = parse_spec<R"(
+        _Options
+          --tag=+  Tags.
+    )">();
+
+    ASSERT_TRUE(collect.has_value());
+    EXPECT_TRUE(collect->opts[0].takes_value);
+    EXPECT_EQ(collect->opts[0].value_type, ValueType::kString);
+    EXPECT_EQ(collect->opts[0].repeat, RepeatPolicy::kAll);
+
+    constexpr auto last = parse_spec<R"(
+        _Options
+          --tag=>  Tag.
+    )">();
+
+    ASSERT_TRUE(last.has_value());
+    EXPECT_EQ(last->opts[0].value_type, ValueType::kString);
+    EXPECT_EQ(last->opts[0].repeat, RepeatPolicy::kLast);
+
+    constexpr auto first = parse_spec<R"(
+        _Options
+          --tag=<  Tag.
+    )">();
+
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->opts[0].value_type, ValueType::kString);
+    EXPECT_EQ(first->opts[0].repeat, RepeatPolicy::kFirst);
+}
+
+TEST(CmdlineParserTest, RejectsNonMarkerTextAfterBareEquals) {
+    // Only a repeat marker may follow a bare '='. Other text is still a missing
+    // type or choice list.
+    constexpr auto garbage = parse_spec<R"(
+        _Options
+          --tag=x  Tag.
+    )">();
+
+    ASSERT_FALSE(garbage.has_value());
+    EXPECT_EQ(
+        garbage.error().error_message(), "expected '<type>' or '[choices]'");
+
+    // A '<' with an identifier after it opens a type placeholder, so this one
+    // is an unclosed type rather than a keep-first marker.
+    constexpr auto type_open = parse_spec<R"(
+        _Options
+          --tag=<name  Tag.
+    )">();
+
+    ASSERT_FALSE(type_open.has_value());
+    EXPECT_EQ(type_open.error().error_message(), "expected '>'");
 }
 
 TEST(CmdlineParserTest, AcceptsShortOnlyOption) {

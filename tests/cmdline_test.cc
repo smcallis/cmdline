@@ -810,6 +810,69 @@ TEST(CmdlineTest, MatchesShortSwitchBlocksAndRepeatOptions) {
         parsed->arg<"include">(), (std::vector<std::string>{"inc1", "inc2"}));
 }
 
+TEST(CmdlineTest, BareEqualsCollectMarkerGathersStrings) {
+    // `--tag=+` is shorthand for `--tag=<string>+`: an unconstrained string
+    // value that collects every occurrence into a vector.
+    const char* argv[] = {"tool", "--tag=a", "--tag", "b", "--tag=c"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=+  Tags.
+    )">(5, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    static_assert(std::is_same_v<
+                  std::remove_cvref_t<decltype(parsed->opt<"--tag">())>,
+                  std::vector<std::string>>);
+    EXPECT_EQ(
+        parsed->opt<"--tag">(), (std::vector<std::string>{"a", "b", "c"}));
+}
+
+TEST(CmdlineTest, BareEqualsKeepLastMarkerKeepsFinalString) {
+    // `--tag=>` takes an unconstrained string and keeps the last occurrence.
+    const char* argv[] = {"tool", "--tag=a", "--tag=b"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=>  Tag.
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    std::optional<std::string> tag = parsed->opt<"--tag">();
+    ASSERT_TRUE(tag);
+    EXPECT_EQ(*tag, "b");
+}
+
+TEST(CmdlineTest, BareEqualsKeepFirstMarkerKeepsInitialString) {
+    // `--tag=<` takes an unconstrained string and keeps the first occurrence.
+    // The lone '<' is the marker rather than a type placeholder opener.
+    const char* argv[] = {"tool", "--tag=a", "--tag=b"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --tag=<  Tag.
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    std::optional<std::string> tag = parsed->opt<"--tag">();
+    ASSERT_TRUE(tag);
+    EXPECT_EQ(*tag, "a");
+}
+
+TEST(CmdlineTest, BareEqualsCollectMarkerRendersInUsageRail) {
+    // A string value option carries no placeholder after its '=', and its
+    // repeat marker sits in the rail beside the description, the same as any
+    // typed repeatable option.
+    std::string plain = strip_ansi(rendered_usage<R"(
+        _Options
+          --tag=+  Tags.
+    )">("tool"));
+
+    EXPECT_NE(plain.find("--tag="), std::string::npos) << plain;
+    EXPECT_EQ(plain.find("--tag=+"), std::string::npos) << plain;
+    EXPECT_NE(plain.find("+│ Tags."), std::string::npos) << plain;
+}
+
 TEST(CmdlineTest, RejectsShortBlocksWithValueOptions) {
     const char* argv[] = {"tool", "-vo", "file"};
 
