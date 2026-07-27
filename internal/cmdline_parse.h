@@ -20,46 +20,25 @@
 
 namespace cmd::internal {
 
-// Represents parser status for operations that do not produce a value. This is
-// intentionally simpler than `cmd::Expected` so compile-time spec parsing does
-// not depend on library expected implementations being constexpr friendly.
-struct ParseStatus {
-    bool ok = true;
-    ParseError err{};
+// Stands in for the value of a parse step that produces none.
+struct Nothing {};
 
-    // Creates a successful status.
-    constexpr ParseStatus() = default;
+template <typename Value>
+struct ParseResult;
 
-    // Adapts std::unexpected-style parse failures.
-    template <typename Failure>
-        requires requires(Failure failure) { failure.error(); }
-    constexpr ParseStatus(Failure failure) : ok(false), err(failure.error()) {}
+// Detects a parse result, so the adapting constructors below can refuse one.
+// Every parse result has error(), which would otherwise let a successful result
+// convert into a failed status of another type and say nothing about it.
+template <typename Type>
+inline constexpr bool kIsParseResult = false;
 
-    // Adapts tl::unexpected-style parse failures.
-    template <typename Failure>
-        requires(
-                    !requires(Failure failure) { failure.error(); } &&
-                    requires(Failure failure) { failure.value(); })
-    constexpr ParseStatus(Failure failure) : ok(false), err(failure.value()) {}
-
-    // Returns whether parsing succeeded.
-    constexpr bool has_value() const { return ok; }
-    constexpr explicit operator bool() const { return ok; }
-
-    // Returns the first parse error.
-    constexpr ParseError error() const { return err; }
-
-    // Runs the next status-producing operation only after success.
-    template <typename Function>
-    constexpr ParseStatus and_then(Function function) const {
-        if (!ok) {
-            return *this;
-        }
-        return function();
-    }
-};
+template <typename Value>
+inline constexpr bool kIsParseResult<ParseResult<Value>> = true;
 
 // Represents either a parsed value or the first error that blocked parsing.
+//
+// This is deliberately simpler than `cmd::Expected`, so compile-time spec
+// parsing does not depend on a library expected being constexpr friendly.
 template <typename Value>
 struct ParseResult {
     bool ok = true;
@@ -74,12 +53,14 @@ struct ParseResult {
 
     // Adapts std::unexpected-style parse failures.
     template <typename Failure>
-        requires requires(Failure failure) { failure.error(); }
+        requires(!kIsParseResult<Failure> &&
+                 requires(Failure failure) { failure.error(); })
     constexpr ParseResult(Failure failure) : ok(false), err(failure.error()) {}
 
     // Adapts tl::unexpected-style parse failures.
     template <typename Failure>
         requires(
+                    !kIsParseResult<Failure> &&
                     !requires(Failure failure) { failure.error(); } &&
                     requires(Failure failure) { failure.value(); })
     constexpr ParseResult(Failure failure) : ok(false), err(failure.value()) {}
@@ -96,7 +77,21 @@ struct ParseResult {
 
     // Returns the first parse error.
     constexpr ParseError error() const { return err; }
+
+    // Runs the next operation only after success, so a chain of steps reports
+    // the first error rather than the last.
+    template <typename Function>
+    constexpr ParseResult and_then(Function function) const {
+        if (!ok) {
+            return *this;
+        }
+        return function();
+    }
 };
+
+// Represents a parse step that either succeeds or reports the error that
+// stopped it.
+using ParseStatus = ParseResult<Nothing>;
 
 // Describes one positional argument parsed from the spec.
 struct ArgSpec {
@@ -1108,8 +1103,8 @@ constexpr ParseResult<ParsedSpec<N, M>> parse_spec() {
 
     // The three capacity errors below cannot fire as the loop stands: it runs
     // once per source line, N is count_lines(source), and each pass adds one
-    // line and at most one argument or option. They stand as the bounds check on
-    // that reasoning, since the arrays they guard are fixed size.
+    // line and at most one argument or option. They stand as the bounds check
+    // on that reasoning, since the arrays they guard are fixed size.
 
     // Adds a source line to the parsed spec.
     const auto add_line = [&spec](
