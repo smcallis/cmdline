@@ -568,7 +568,7 @@ inline void append_choices(Token& token, const Option& option) {
         if (index != 0) {
             token.push_back({"cmdline-opt-choice-separator", "|"});
         }
-        token.push_back({{}, option.choices[index]});
+        token.push_back({option.value_face_name, option.choices[index]});
     }
 }
 

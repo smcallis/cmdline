@@ -3132,6 +3132,35 @@ TEST(CmdlineTest, UsageStylesAPlaceholderUnderItsFaceName) {
     EXPECT_EQ(strip_ansi(colored), plain);
 }
 
+TEST(CmdlineTest, UsageStylesChoiceValuesUnderTheStringFace) {
+    // Choice values are strings, so they take the same face as any string value
+    // placeholder. Overriding that face has to reach them, which it cannot if a
+    // choice value carries no face name of its own.
+    const char* argv[] = {"tool", "--fmt=json"};
+
+    const std::array<UsageFace, 1> faces = {
+        UsageFace{kDefaultTypeName, fmt::fg(fmt::rgb(1, 2, 3))}
+    };
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --fmt=[json|yaml]  Output format.
+    )">(2, argv, faces);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    const std::vector<SpecLine> lines = {SpecLine::make_option(0)};
+    const std::string colored         = usage_string(
+        "tool", lines, parsed->args(), parsed->opts(), parsed->faces(), true);
+
+    const auto under_face = [&](std::string_view text) {
+        return styled(find_face(parsed->faces(), kDefaultTypeName), text, true);
+    };
+
+    EXPECT_NE(colored.find(under_face("json")), std::string::npos) << colored;
+    EXPECT_NE(colored.find(under_face("yaml")), std::string::npos) << colored;
+}
+
 TEST(CmdlineTest, UnknownTypeNamesFallbackToStrings) {
     const char* argv[] = {
         "copy", "--output", "out/file.txt", "--dry-run", "in/file.txt"};
