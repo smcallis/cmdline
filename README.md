@@ -110,6 +110,9 @@ the header manually, compile as C++20/23 or C++26 and link `{fmt}`. If your
 standard library does not provide `<expected>`, put TartanLlama `expected.hpp`
 next to `cmdline.h`.
 
+`cmdline` targets POSIX platforms. Deciding whether to color output uses
+`<unistd.h>`, `isatty`, and `getenv`, so it does not build on MSVC as written.
+
 ### Fuzzing
 
 Argv parsing and the diagnostic path have libFuzzer targets that assert

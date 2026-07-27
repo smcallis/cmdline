@@ -92,21 +92,21 @@ else()
         VERBATIM)
 endif()
 
+# The library is POSIX-only: cmdline_print.h reaches for <unistd.h>, isatty, and
+# getenv to decide on color, so there are no MSVC warning flags here.
 function(cmdline_enable_warnings target)
     target_compile_options(
         ${target}
         PRIVATE
         $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wall>
         $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wextra>
-        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>
-        $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4>)
+        $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>)
 
     if(CMDLINE_WARNINGS_AS_ERRORS)
         target_compile_options(
             ${target}
             PRIVATE
-            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Werror>
-            $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/WX>)
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Werror>)
     endif()
 endfunction()
 
