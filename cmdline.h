@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+
 #include "internal/cmdline_match.h"
 
 namespace cmd {
