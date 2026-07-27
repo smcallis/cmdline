@@ -383,6 +383,21 @@ constexpr bool is_utf8_boundary(std::string_view text, size_t offset) {
     return (static_cast<unsigned char>(text[offset]) & 0xC0) != 0x80;
 }
 
+// Decodes the `length`-byte sequence at `offset` into its code point. The bytes
+// must form a sequence of that length; utf8_valid_sequence is what establishes
+// that before calling this, so the mask and shift live here once.
+constexpr char32_t decode_sequence(
+    std::string_view text, size_t offset, size_t length) {
+    constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
+    char32_t code =
+        static_cast<unsigned char>(text[offset]) & kLeadMask[length];
+    for (size_t index = 1; index < length; ++index) {
+        code = (code << 6) |
+               (static_cast<unsigned char>(text[offset + index]) & 0x3F);
+    }
+    return code;
+}
+
 // Returns the length of the complete UTF-8 sequence starting at `offset`, or
 // one when no valid sequence begins there.
 //
@@ -408,13 +423,7 @@ constexpr size_t utf8_valid_sequence(std::string_view text, size_t offset) {
         }
     }
 
-    constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
-    char32_t code                        = lead & kLeadMask[length];
-    for (size_t index = 1; index < length; ++index) {
-        code = (code << 6) |
-               (static_cast<unsigned char>(text[offset + index]) & 0x3F);
-    }
-
+    const char32_t code             = decode_sequence(text, offset, length);
     constexpr char32_t kSmallest[5] = {0, 0, 0x80, 0x800, 0x10000};
     if (code < kSmallest[length] || code > 0x10FFFF ||
         (code >= 0xD800 && code <= 0xDFFF)) {
@@ -433,13 +442,7 @@ constexpr char32_t decode_utf8(std::string_view text, size_t& offset) {
         return lead;
     }
 
-    constexpr unsigned char kLeadMask[5] = {0, 0, 0x1F, 0x0F, 0x07};
-    char32_t code                        = lead & kLeadMask[length];
-    for (size_t index = 1; index < length; ++index) {
-        code = (code << 6) |
-               (static_cast<unsigned char>(text[offset + index]) & 0x3F);
-    }
-
+    const char32_t code = decode_sequence(text, offset, length);
     offset += length;
     return code;
 }
