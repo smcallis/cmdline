@@ -159,6 +159,24 @@ struct StringType {
     }
 };
 
+// Turns a from_chars result over the whole input into a value or an error. A
+// value is accepted only when nothing failed and the whole string was consumed,
+// so trailing text such as the `x` in `12x` is rejected rather than ignored.
+//
+// from_chars stays at each call site because it is constexpr only for the
+// integer types, but the rule it is checked against is one function. The
+// qualifier matches that: constexpr wherever a numeric parse is, and nothing
+// where the return type is not literal.
+template <typename Value>
+CMDLINE_CONSTEXPR_CHARCONV Expected<Value, TypeConversionError> checked_number(
+    std::from_chars_result result, const char* end, Value value,
+    std::string_view invalid) {
+    if (result.ec != std::errc{} || result.ptr != end) {
+        return Unexpected(TypeConversionError(invalid));
+    }
+    return value;
+}
+
 // A signed integer value parsed as an int64_t.
 struct IntType {
     using type = int64_t;
@@ -169,13 +187,9 @@ struct IntType {
     static CMDLINE_CONSTEXPR_CHARCONV Expected<type, TypeConversionError> parse(
         std::string_view text) {
         type value{};
-        auto result =
-            std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} ||
-            result.ptr != text.data() + text.size()) {
-            return Unexpected(TypeConversionError("invalid int"));
-        }
-        return value;
+        const char* end = text.data() + text.size();
+        auto result     = std::from_chars(text.data(), end, value);
+        return checked_number(result, end, value, "invalid int");
     }
 };
 
@@ -189,13 +203,9 @@ struct UintType {
     static CMDLINE_CONSTEXPR_CHARCONV Expected<type, TypeConversionError> parse(
         std::string_view text) {
         type value{};
-        auto result =
-            std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} ||
-            result.ptr != text.data() + text.size()) {
-            return Unexpected(TypeConversionError("invalid uint"));
-        }
-        return value;
+        const char* end = text.data() + text.size();
+        auto result     = std::from_chars(text.data(), end, value);
+        return checked_number(result, end, value, "invalid uint");
     }
 };
 
@@ -208,13 +218,9 @@ struct FloatType {
     // Parses a float from a whole string.
     static Expected<type, TypeConversionError> parse(std::string_view text) {
         type value{};
-        auto result =
-            std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} ||
-            result.ptr != text.data() + text.size()) {
-            return Unexpected(TypeConversionError("invalid float"));
-        }
-        return value;
+        const char* end = text.data() + text.size();
+        auto result     = std::from_chars(text.data(), end, value);
+        return checked_number(result, end, value, "invalid float");
     }
 };
 
@@ -227,13 +233,9 @@ struct DoubleType {
     // Parses a double from a whole string.
     static Expected<type, TypeConversionError> parse(std::string_view text) {
         type value{};
-        auto result =
-            std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} ||
-            result.ptr != text.data() + text.size()) {
-            return Unexpected(TypeConversionError("invalid double"));
-        }
-        return value;
+        const char* end = text.data() + text.size();
+        auto result     = std::from_chars(text.data(), end, value);
+        return checked_number(result, end, value, "invalid double");
     }
 };
 

@@ -1008,6 +1008,37 @@ TEST(CmdlineTest, BuiltInNumericTypesRejectInvalidValues) {
         "'bad' is not a valid float for --ratio: invalid float");
 }
 
+TEST(CmdlineTest, BuiltInNumericTypesRejectTrailingGarbageAndOverflow) {
+    // A value has to be consumed whole, not just at its start, so a numeric
+    // prefix followed by other text is rejected rather than truncated to the
+    // prefix. A value too large for the type is rejected the same way.
+    const auto reject = [](std::string_view value) {
+        const char* argv[] = {"tool", "--count", value.data()};
+        return try_parse_cmdline<R"(
+            _Options
+              --count=<int>  Signed value.
+        )">(3, argv);
+    };
+
+    for (std::string_view value :
+         {"12x", "0x10", "1 ", "99999999999999999999"}) {
+        auto parsed = reject(value);
+        ASSERT_FALSE(parsed) << value;
+        EXPECT_EQ(parsed.error().code, ErrorCode::kBadArgument) << value;
+    }
+
+    // A trailing non-digit on a float is rejected the same way.
+    const char* float_argv[] = {"tool", "--ratio", "1.5q"};
+    auto bad_float           = try_parse_cmdline<R"(
+        _Options
+          --ratio=<double>  Ratio.
+    )">(3, float_argv);
+    ASSERT_FALSE(bad_float);
+    EXPECT_EQ(
+        cmdline_error_message(bad_float.error()),
+        "'1.5q' is not a valid double for --ratio: invalid double");
+}
+
 TEST(CmdlineTest, TryParseCmdlineRejectsInvalidTypedValues) {
     const char* argv[] = {"server", "--port", "bad"};
 
