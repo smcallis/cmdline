@@ -686,7 +686,7 @@ struct UsageWriter {
         output += token;
 
         size_t column = indent + option.usage_width();
-        append_spaces(output, column, columns.opt - 1);
+        append_spaces(output, column, columns.opt > 0 ? columns.opt - 1 : 0);
 
         std::string marker = option_repeat_token(option);
         if (marker.empty()) {
@@ -806,7 +806,16 @@ inline std::string usage_string(
     // argv[0] is attacker-controlled through execve, and this is the one path
     // that prints it on a successful run, so it is escaped like any other
     // untrusted text rather than trusted for being the program's own name.
-    output += fmt::format(" {} {}", escaped(program), writer.help_token());
+    //
+    // A program name is absent when argc is zero or argv[0] is null, and a
+    // synopsis then reads "Usage: [--help/-h]" rather than carrying a gap where
+    // the name would be.
+    const std::string name = escaped(program);
+    if (name.empty()) {
+        output += fmt::format(" {}", writer.help_token());
+    } else {
+        output += fmt::format(" {} {}", name, writer.help_token());
+    }
     for (const PosArg& arg : args) {
         output += fmt::format(" {}", writer.arg_usage_token(arg));
     }

@@ -230,22 +230,44 @@ inline std::vector<SpecLine> lines_with_help(
         }
     }
 
-    std::vector<SpecLine> result;
-    result.reserve(lines.size() + 2);
-
-    bool inserted = false;
-    for (const SpecLine& line : lines) {
-        if (!inserted && line.type == LineType::kOption) {
-            result.push_back(SpecLine::make_option(help_option(), line.indent));
-            result.push_back(SpecLine::make_blank());
-            inserted = true;
+    // The help line goes ahead of the first option a reader will see, since the
+    // separator under it needs something visible below it. With every option
+    // hidden there is no such place, so it follows the last option line, which
+    // keeps it inside the option section rather than after whatever trails it.
+    size_t insert_at = lines.size();
+    size_t indent    = kUsageItemIndent;
+    bool separated   = false;
+    for (size_t index = 0; index < lines.size(); ++index) {
+        const SpecLine& line = lines[index];
+        if (line.type != LineType::kOption) {
+            continue;
         }
-        result.push_back(line);
+
+        if (!line.option.hidden) {
+            insert_at = index;
+            indent    = line.indent;
+            separated = true;
+            break;
+        }
+
+        insert_at = index + 1;
+        indent    = line.indent;
     }
 
-    if (!inserted) {
-        result.push_back(
-            SpecLine::make_option(help_option(), kUsageItemIndent));
+    std::vector<SpecLine> result;
+    result.reserve(lines.size() + 2);
+    for (size_t index = 0; index < lines.size(); ++index) {
+        if (index == insert_at) {
+            result.push_back(SpecLine::make_option(help_option(), indent));
+            if (separated) {
+                result.push_back(SpecLine::make_blank());
+            }
+        }
+        result.push_back(lines[index]);
+    }
+
+    if (insert_at >= lines.size()) {
+        result.push_back(SpecLine::make_option(help_option(), indent));
     }
     return result;
 }

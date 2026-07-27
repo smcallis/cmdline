@@ -104,13 +104,6 @@ inline constexpr bool is_control_code_point(char32_t code) {
     return code < 0x20 || code == 0x7F || (code >= 0x80 && code <= 0x9F);
 }
 
-// Returns true when a single byte is a control byte. This is for text already
-// known to be one byte per character; anything decoding UTF-8 should ask
-// is_control_code_point about the code point instead.
-inline constexpr bool is_control_char(char ch) {
-    return is_control_code_point(static_cast<unsigned char>(ch));
-}
-
 // Returns true when an argv token should be quoted in diagnostics.
 inline constexpr bool needs_cmdline_quote(std::string_view token) {
     if (token.empty()) {

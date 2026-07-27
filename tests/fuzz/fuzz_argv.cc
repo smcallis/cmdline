@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +78,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size > 4096) {
         return 0;
     }
+
+    // The spec declares an environment fallback, which stays unexercised while
+    // the variable is unset. A value the parser rejects is the interesting one,
+    // since it reaches the warning path rather than the accepting one.
+    static const int env = setenv("FUZZ_COUNT", "not-a-number", 1);
+    (void)env;
 
     std::vector<std::string> owned{"fuzz"};
     std::string current;

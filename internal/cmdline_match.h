@@ -858,14 +858,12 @@ class Invocation {
     // current argument index, while a final variadic positional keeps accepting
     // remaining values.
     Expected<void, CmdlineError> consume_positional(std::string_view token) {
+        // The index only advances past an argument that takes one value, so
+        // reaching the end means the last argument was not variadic and every
+        // declared argument is filled. A variadic one keeps its own index and
+        // collects the rest below.
         const std::vector<PosArg>& args = _args;
         if (_arg_index >= args.size()) {
-            if (!args.empty() && args.back().accepts_many) {
-                RawArg& raw = _raw.args.back();
-                raw.values.push_back({std::string(token), argv_location()});
-                return {};
-            }
-
             return Unexpected(make_error(
                 ErrorCode::kOverflow,
                 value_info(CmdlineErrorType::kUnexpectedPositional, token),

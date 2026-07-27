@@ -506,6 +506,75 @@ TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
     EXPECT_EQ(plain.find(R"(C:\tools\sync.exe)"), std::string::npos);
 }
 
+TEST(CmdlineTest, UsageWithoutAProgramNameLeavesNoGap) {
+    // execve permits an argc of zero, and argv[0] may be null at any argc, so a
+    // synopsis has to read without a name rather than around a missing one.
+    constexpr char kNamelessSpec[] = R"(
+        _Options
+          --flag  A switch.
+    )";
+
+    auto parsed = try_parse_cmdline<kNamelessSpec>(0, nullptr);
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    const std::string help = strip_ansi(capture_usage(*parsed));
+    EXPECT_NE(help.find("Usage: [--help/-h]"), std::string::npos) << help;
+    EXPECT_EQ(help.find("Usage:  "), std::string::npos) << help;
+}
+
+TEST(CmdlineTest, UsageOmitsTheHelpSeparatorWhenEveryOptionIsHidden) {
+    // The blank line under the help switch separates it from the options below.
+    // With all of them hidden there is nothing below, so the separator would
+    // print as an empty gutter row.
+    const char* argv[] = {"tool", "--help"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --secret=  A hidden option. [hidden]
+    )">(2, argv);
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+
+    const std::string help = strip_ansi(capture_usage(*parsed));
+    EXPECT_NE(help.find("--help/-h"), std::string::npos) << help;
+    EXPECT_EQ(help.find("--secret"), std::string::npos) << help;
+
+    // The help row follows the heading directly, with no separator row between
+    // them and none after it.
+    std::vector<std::string> rows;
+    for (size_t begin = 0; begin <= help.size();) {
+        const size_t end = help.find('\n', begin);
+        rows.push_back(help.substr(
+            begin,
+            end == std::string::npos ? help.size() - begin : end - begin));
+        if (end == std::string::npos) {
+            break;
+        }
+        begin = end + 1;
+    }
+
+    // A row carrying nothing but the gutter is what an empty separator looks
+    // like, so count how many of those trail the help row.
+    size_t heading_row = rows.size();
+    size_t help_row    = rows.size();
+    for (size_t index = 0; index < rows.size(); ++index) {
+        if (rows[index].find("Options") != std::string::npos) {
+            heading_row = index;
+        }
+
+        if (rows[index].find("--help/-h") != std::string::npos) {
+            help_row = index;
+        }
+    }
+
+    ASSERT_LT(heading_row, rows.size());
+    ASSERT_LT(help_row, rows.size());
+    EXPECT_EQ(help_row, heading_row + 1) << help;
+    for (size_t index = help_row + 1; index < rows.size(); ++index) {
+        EXPECT_TRUE(rows[index].empty())
+            << "row " << index << " is " << rows[index];
+    }
+}
+
 TEST(CmdlineTest, UsageEscapesTheProgramName) {
     // execve lets a caller set argv[0] freely, and usage is the one path that
     // prints it on a successful run.
