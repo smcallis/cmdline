@@ -296,32 +296,36 @@ constexpr size_t line_end_from_offset(std::string_view text, size_t offset) {
     return next == std::string_view::npos ? text.size() : next;
 }
 
-// Computes the indentation shared by every non-blank line in a block of text.
-constexpr size_t common_indent(std::string_view text) {
-    bool found    = false;
-    size_t best   = text.size();
+// Calls `fn(line, is_last)` for each line of `text`, a line running to the next
+// newline or to the end. The empty line after a trailing newline is visited
+// too, so a line count, a size, and a copy all agree on the same boundaries.
+template <typename Fn>
+constexpr void for_each_line(std::string_view text, Fn fn) {
     size_t offset = 0;
     while (offset <= text.size()) {
-        size_t next = line_end_from_offset(text, offset);
+        const size_t next  = line_end_from_offset(text, offset);
+        const bool is_last = next == text.size();
+        fn(std::string_view(text.data() + offset, next - offset), is_last);
+        if (is_last) {
+            break;
+        }
+        offset = next + 1;
+    }
+}
 
-        std::string_view line(text.data() + offset, next - offset);
-
+// Computes the indentation shared by every non-blank line in a block of text.
+constexpr size_t common_indent(std::string_view text) {
+    bool found  = false;
+    size_t best = text.size();
+    for_each_line(text, [&](std::string_view line, bool) {
         // A line is blank exactly when its indent runs to its end, so one scan
         // answers both questions.
         const size_t indent = leading_indent(line);
         if (indent != line.size()) {
             found = true;
-            if (indent < best) {
-                best = indent;
-            }
+            best  = indent < best ? indent : best;
         }
-
-        if (next == text.size()) {
-            break;
-        }
-
-        offset = next + 1;
-    }
+    });
     return found ? best : 0;
 }
 
@@ -603,23 +607,12 @@ constexpr size_t normalized_spec_size(std::string_view source) {
 
     size_t indent = common_indent(source);
     size_t size   = 0;
-    size_t offset = 0;
-    while (offset <= source.size()) {
-        size_t next = line_end_from_offset(source, offset);
-
-        std::string_view line(source.data() + offset, next - offset);
+    for_each_line(source, [&](std::string_view line, bool is_last) {
         if (line.size() >= indent) {
             line.remove_prefix(indent);
         }
-        size += line.size();
-
-        if (next == source.size()) {
-            break;
-        }
-
-        ++size;
-        offset = next + 1;
-    }
+        size += line.size() + (is_last ? 0 : 1);
+    });
     return size;
 }
 
@@ -639,26 +632,17 @@ constexpr void append_normalized_spec(
     }
 
     size_t indent = common_indent(source);
-    size_t offset = 0;
-    while (offset <= source.size()) {
-        size_t next = line_end_from_offset(source, offset);
-
-        std::string_view line(source.data() + offset, next - offset);
+    for_each_line(source, [&](std::string_view line, bool is_last) {
         if (line.size() >= indent) {
             line.remove_prefix(indent);
         }
-
         for (char ch : line) {
             output.value[position++] = ch;
         }
-
-        if (next == source.size()) {
-            break;
+        if (!is_last) {
+            output.value[position++] = '\n';
         }
-
-        output.value[position++] = '\n';
-        offset                   = next + 1;
-    }
+    });
 }
 
 // Counts source lines, including the trailing empty line after a final newline.
