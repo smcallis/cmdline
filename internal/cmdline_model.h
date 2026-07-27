@@ -147,9 +147,8 @@ struct Option {
 
     // Returns whether this switch accepts the implicit '--no-' spelling.
     bool has_negative_form() const {
-        return !long_name.empty() && !takes_value &&
-               (repeat == RepeatPolicy::kFirst ||
-                repeat == RepeatPolicy::kLast);
+        return switch_has_negative_form(
+            !long_name.empty(), takes_value, repeat);
     }
 
     // Returns the display width of the long option usage form.

@@ -46,6 +46,15 @@ enum class RepeatPolicy {
     kLast,
 };
 
+// Returns whether a switch with these properties accepts the implicit '--no-'
+// spelling. A long switch that keeps its first or last use is toggleable, so it
+// answers to a negation; a value option or a short-only switch does not.
+inline constexpr bool switch_has_negative_form(
+    bool has_long_name, bool takes_value, RepeatPolicy repeat) {
+    return has_long_name && !takes_value &&
+           (repeat == RepeatPolicy::kFirst || repeat == RepeatPolicy::kLast);
+}
+
 // Defines the built-in help spellings and generated help text.
 inline constexpr std::string_view kHelpLongName   = "help";
 inline constexpr std::string_view kHelpShortName  = "h";

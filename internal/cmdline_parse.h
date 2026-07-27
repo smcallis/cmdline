@@ -153,9 +153,8 @@ struct OptSpec {
 
     // Returns whether this switch accepts the implicit '--no-' spelling.
     constexpr bool has_negative_form() const {
-        return long_name && !takes_value &&
-               (repeat == RepeatPolicy::kFirst ||
-                repeat == RepeatPolicy::kLast);
+        return switch_has_negative_form(
+            static_cast<bool>(long_name), takes_value, repeat);
     }
 
     // Returns whether `name` matches this option's implicit '--no-' form.
