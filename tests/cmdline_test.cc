@@ -506,6 +506,53 @@ TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
     EXPECT_EQ(plain.find(R"(C:\tools\sync.exe)"), std::string::npos);
 }
 
+TEST(CmdlineTest, UsageShowsDefaultsButNotEnvOrRequired) {
+    // A default value is part of what a reader chooses between, so it is shown.
+    // An env-variable name and the bare fact that an option is required are
+    // not, so a regression that echoed them, leaking a variable name into help,
+    // would be caught here.
+    constexpr char kAttrSpec[] = R"(
+        _Options
+          --token=  Access token. [env: SECRET_TOKEN] [required]
+          --config=  Config path. [default: cfg.toml]
+    )";
+
+    std::string plain = strip_ansi(rendered_usage<kAttrSpec>("tool"));
+
+    EXPECT_NE(plain.find("[default: cfg.toml]"), std::string::npos) << plain;
+    EXPECT_EQ(plain.find("SECRET_TOKEN"), std::string::npos) << plain;
+    EXPECT_EQ(plain.find("[env:"), std::string::npos) << plain;
+    EXPECT_EQ(plain.find("[required]"), std::string::npos) << plain;
+}
+
+TEST(CmdlineTest, EmptyAndProseOnlySpecsParse) {
+    const char* argv[] = {"tool", "--help"};
+
+    // A spec with no declarations still parses and honors the built-in help.
+    auto empty = try_parse_cmdline<"">(2, argv);
+    ASSERT_TRUE(empty) << cmdline_error_message(empty.error());
+    EXPECT_TRUE(empty->args().empty());
+    EXPECT_TRUE(empty->opts().empty());
+    EXPECT_TRUE(empty->help_requested());
+
+    // A spec that is only prose declares nothing but keeps its text in usage.
+    auto prose = try_parse_cmdline<R"(
+        A tool that does a thing, described in prose and nothing else.
+    )">(2, argv);
+    ASSERT_TRUE(prose) << cmdline_error_message(prose.error());
+    EXPECT_TRUE(prose->args().empty());
+    EXPECT_TRUE(prose->opts().empty());
+
+    const char* plain_argv[] = {"tool"};
+    auto rendered            = try_parse_cmdline<R"(
+        A tool that does a thing, described in prose and nothing else.
+    )">(1, plain_argv);
+    ASSERT_TRUE(rendered) << cmdline_error_message(rendered.error());
+    EXPECT_NE(
+        strip_ansi(capture_usage(*rendered)).find("described in prose"),
+        std::string::npos);
+}
+
 TEST(CmdlineTest, UsageWithoutAProgramNameLeavesNoGap) {
     // execve permits an argc of zero, and argv[0] may be null at any argc, so a
     // synopsis has to read without a name rather than around a missing one.
@@ -1925,6 +1972,22 @@ TEST(CmdlineTest, FallbackWarningsShowTheValueTheUserActuallySet) {
     EXPECT_EQ(
         parsed->warnings()[0].location.source_column,
         std::string("CMDLINE_SPLIT_TAGS=").size() + 2);
+
+    // One bad element discards the whole environment value rather than keeping
+    // the elements that did parse, so an optional option is left empty.
+    EXPECT_TRUE(parsed->opt<"--tag">().empty());
+
+    // With a default in place, the discarded environment value falls back to it
+    // rather than to a partial list.
+    auto with_default = try_parse_cmdline<R"(
+        _Options
+          --tag=<int>+  Tags. [env: CMDLINE_SPLIT_TAGS] [default: 9]
+    )">(1, argv);
+
+    ASSERT_TRUE(with_default) << cmdline_error_message(with_default.error());
+    ASSERT_EQ(with_default->warnings().size(), 1u);
+    ASSERT_EQ(with_default->opt<"--tag">().size(), 1u);
+    EXPECT_EQ(with_default->opt<"--tag">().front(), 9);
 }
 
 TEST(CmdlineTest, TypedValueErrorsAreNotMaskedByMissingPositionals) {
