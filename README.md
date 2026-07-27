@@ -127,6 +127,40 @@ during constant evaluation, so parsing a spec stops being a constant expression
 and the build fails outright. GCC's `-fsanitize=address` is fine on its own, and
 clang is fine with either.
 
+### Spec Size
+
+A spec is parsed and checked while the program compiles, so a long one runs into
+the compiler's constant-evaluation budget rather than any limit in the library.
+On stock settings that budget allows roughly:
+
+| | clang | gcc |
+| --- | --- | --- |
+| lines of help text, with no options | 1450 | 6500 |
+| option declarations, with no help text | 250 | 440 |
+
+The budget is spent per source byte, and an option line costs about three times
+what a line of prose does, so the two trade against each other. Measured on
+clang: 50 options leave room for 1280 lines of text, 100 options for 1125, and
+200 options for 780.
+
+Going over is a compile error inside the library rather than a message about the
+spec, which on clang reads:
+
+```
+internal/cmdline_typed.h:116:20: error: constexpr variable 'parsed' must be
+initialized by a constant expression
+```
+
+Raise the budget instead of shortening the spec:
+
+```sh
+clang++ -fconstexpr-steps=20000000
+g++     -fconstexpr-ops-limit=200000000
+```
+
+Both apply per translation unit and only permit more work during evaluation, so
+neither changes the generated program.
+
 ## The Spec
 
 A spec is ordinary text with a small amount of markup. Common leading
