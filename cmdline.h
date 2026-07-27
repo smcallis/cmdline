@@ -251,9 +251,11 @@ namespace cmd {
 //     - Positional arguments return `T`.
 //     - Optional positional arguments return `std::optional<T>`.
 //     - Variadic arguments return `std::vector<T>`.
-//     - Optional value options return `std::optional<T>`.
-//     - Required or defaulted value options return `T`.
-//     - Repeating value options return `std::vector<T>`.
+//     - Keep-all value options, the `+` marker, return `std::vector<T>`.
+//     - Otherwise a required or defaulted value option returns `T`.
+//     - Every other value option returns `std::optional<T>`, which covers a
+//       plain value, first-wins `<`, last-wins `>`, and an environment-only
+//       option, since any of these can be absent at runtime.
 //     - Switches return `bool` (defaulting to false).
 //     - Counting switches return `int`.
 //
