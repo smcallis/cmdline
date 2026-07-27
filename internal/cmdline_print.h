@@ -269,43 +269,72 @@ inline CmdlineContext make_cmdline_context(
         argc = 0;
     }
 
-    CmdlineContext context;
-    for (int index = 0; index < argc; ++index) {
-        if (index != 0) {
-            context.line.push_back(' ');
+    const size_t count = static_cast<size_t>(argc);
+    const size_t caret = location.has_location
+                             ? std::min(location.argument_index, count)
+                             : count;
+
+    // Renders one token the way the reconstructed line shows it.
+    const auto render = [&](size_t index) {
+        if (argv[index] == nullptr) {
+            return QuotedArgvToken{};
         }
 
-        QuotedArgvToken token;
+        // argv[0] is shown by its trailing component so the reconstructed
+        // command line names the program the same way generated usage does.
+        std::string_view text = argv[index];
+        if (index == 0) {
+            text = program_basename(text);
+        }
+
+        // Only the token the caret names is masked. Every other token on the
+        // line was accepted and its value is the user's own context.
         std::string masked;
-        if (argv[index] != nullptr) {
-            // argv[0] is shown by its trailing component so the reconstructed
-            // command line names the program the same way generated usage does.
-            std::string_view text = argv[index];
-            if (index == 0) {
-                text = program_basename(text);
-            }
-
-            // Only the token the caret names is masked. Every other token on
-            // the line was accepted and its value is the user's own context.
-            if (masks_inline_value(error.info.type) && location.has_location &&
-                static_cast<size_t>(index) == location.argument_index) {
-                masked = mask_inline_value(text);
-                text   = masked;
-            }
-
-            token = quote_cmdline_token(text, location.argument_offset);
+        if (index == caret && masks_inline_value(error.info.type)) {
+            masked = mask_inline_value(text);
+            text   = masked;
         }
 
-        if (location.has_location &&
-            static_cast<size_t>(index) == location.argument_index) {
-            context.column = context.line.size() + token.offset;
-        }
+        return quote_cmdline_token(
+            text, index == caret ? location.argument_offset : 0);
+    };
 
-        context.line += token.text;
+    // Only tokens near the caret can survive trimming, so the rest are never
+    // escaped or quoted. Collecting a full window on each side leaves trimming
+    // the same decision it would reach on the whole line: with anything dropped
+    // there is more than a window left, so the ellipsis still appears.
+    std::vector<std::string> head;
+    size_t head_size = 0;
+    for (size_t index = caret; index-- > 0 && head_size <= kContextSize;) {
+        std::string text = render(index).text;
+        head_size += text.size() + 1;
+        head.push_back(std::move(text));
     }
 
-    if (!location.has_location ||
-        location.argument_index >= static_cast<size_t>(argc)) {
+    CmdlineContext context;
+    for (size_t index = head.size(); index-- > 0;) {
+        context.line += head[index];
+        context.line.push_back(' ');
+    }
+
+    if (caret < count) {
+        const QuotedArgvToken token = render(caret);
+        context.column              = context.line.size() + token.offset;
+        context.line += token.text;
+
+        for (size_t index = caret + 1;
+             index < count &&
+             context.line.size() <= context.column + kContextSize;
+             ++index) {
+            context.line.push_back(' ');
+            context.line += render(index).text;
+        }
+    } else {
+        // A caret past the last token names the end of the line, which is how a
+        // value the command line stopped short of is reported.
+        if (!context.line.empty()) {
+            context.line.pop_back();
+        }
         context.column = context.line.size();
     }
 
