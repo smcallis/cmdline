@@ -1430,17 +1430,16 @@ bool Invocation<Spec>::set() const {
 
 // Converts runtime parse state into typed accessor data.
 //
-// Options are converted before positional arguments so that a bad option value
-// is reported ahead of a positional the user omitted. Within the arguments,
-// index order has the same effect: positionals fill left to right, so any
-// argument holding a bad value comes before the first one holding nothing.
+// Conversion reports the first failure in a fixed order: options in declaration
+// order, then positional arguments in declaration order. This is what lets a bad
+// option value be reported ahead of a positional the user omitted, which is the
+// ordering this pass was built to give.
 //
-// The rule this establishes is that a value the user typed is diagnosed before
-// a value they left out. It does not order two bad values by where they sit on
-// the command line, and it cannot: an option and the positional after it are
-// converted in separate passes, so with both wrong the option is named first.
-// Reporting one error per parse is the contract, and which of two genuinely bad
-// values gets named is not worth ordering the passes around.
+// It is not a general "typed before omitted" rule. Because options come first, a
+// required option with no value from any source is reported before a bad
+// positional value the user actually typed. Only one error is reported per
+// parse, and which of several bad or missing values gets named follows this
+// fixed order rather than where they sit on the command line.
 template <typename Spec>
 Expected<void, CmdlineError> Invocation<Spec>::materialize() {
     Expected<OptDataTuple, CmdlineError> options = parse_opt_data_all();
