@@ -735,7 +735,11 @@ struct TagParser {
     // Validates one environment-variable tag value.
     constexpr ParseResult<TextRange> parse_env_value(
         TextRange value, const char* value_begin) const {
-        if (trim(value.view(spec.source)).empty()) {
+        // Surrounding whitespace is trimmed the same as a default value, so an
+        // alignment space before the closing bracket does not read as part of
+        // the name. A space inside the name is still rejected below.
+        value = value.trimmed(spec.source);
+        if (value.empty()) {
             return Unexpected(
                 make_error(spec, value_begin, ParseError::kEmptyEnvName));
         }

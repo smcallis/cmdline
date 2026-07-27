@@ -1085,6 +1085,30 @@ TEST(CmdlineParserTest, ValidatesEnvironmentVariableNames) {
         "only alphanumeric characters or '_'");
 }
 
+TEST(CmdlineParserTest, EnvNameTrimsSurroundingSpaceLikeDefault) {
+    // An alignment space before the closing bracket is trimmed, the same as a
+    // default value, so the tag names the variable and not the whitespace.
+    constexpr auto spaced = parse_spec<R"(
+        _Options
+          --output=  Output path. [env: OUTPUT_PATH ]
+    )">();
+
+    ASSERT_TRUE(spaced.has_value());
+    EXPECT_EQ(spaced->opts[0].env_name.view(spaced->source), "OUTPUT_PATH");
+
+    // A space inside the name is still a name that cannot exist.
+    constexpr auto interior = parse_spec<R"(
+        _Options
+          --output=  Output path. [env: OUT PUT]
+    )">();
+
+    ASSERT_FALSE(interior.has_value());
+    EXPECT_EQ(
+        interior.error().error_message(),
+        "environment variable name must start with alpha or '_' and contain "
+        "only alphanumeric characters or '_'");
+}
+
 TEST(CmdlineParserTest, RequiresQuotesForDefaultWhitespace) {
     constexpr auto quoted = parse_spec<R"(
         _Options
