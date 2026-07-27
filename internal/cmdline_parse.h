@@ -477,7 +477,7 @@ constexpr ParseStatus check_choice_values(
 constexpr size_t find_tag_open(std::string_view text) {
     for (size_t index = 0; index < text.size(); ++index) {
         if (text[index] == '\\' && index + 1 < text.size() &&
-            is_oneof(text[index + 1], "[]")) {
+            is_oneof(text[index + 1], kDescriptionEscapes)) {
             ++index;
             continue;
         }
@@ -908,20 +908,12 @@ constexpr ParseStatus parse_tags(
     // before the first recognized trailing tag.
     TagParser<N, M> parser{spec, cursor, option};
 
-    // Advances over description text without treating escaped brackets as tags.
+    // Advances over description text without treating escaped brackets as tags,
+    // stopping at the first bracket that would open one.
     const auto take_until_tag_open = [&]() {
-        while (cursor.peek() != '\0') {
-            if (cursor.peek() == '\\' && is_oneof(cursor.peek(1), "[]")) {
-                cursor.pos += 2;
-                continue;
-            }
-
-            if (cursor.peek() == '[') {
-                break;
-            }
-
-            ++cursor.pos;
-        }
+        const std::string_view remaining = cursor.rest();
+        const size_t open                = find_tag_open(remaining);
+        cursor.pos += open == std::string_view::npos ? remaining.size() : open;
     };
 
     // Returns whether the '[' under the cursor is separated from whatever
