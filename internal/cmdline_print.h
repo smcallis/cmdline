@@ -73,15 +73,20 @@ inline std::string escape_control_code(char32_t code) {
            kDigits[code & 0x0F];
 }
 
-// Returns text with control characters replaced by printable escapes, along
-// with the offset that `offset` maps to in the result.
+// Walks `text` one decoded UTF-8 sequence at a time, letting `emit` render each
+// into the output, and returns that output with `offset` mapped to where it
+// lands in it. `emit` receives the growing output, the decoded sequence, and
+// the raw bytes that produced it.
 //
-// Every string a diagnostic prints can carry attacker bytes, whether it came
-// from argv or from the environment. Escaping keeps an embedded
-// escape sequence from reaching the terminal and keeps the caret column honest,
-// since a raw control character occupies no width of its own.
-inline QuotedArgvToken escape_control_text(
-    std::string_view text, size_t offset) {
+// The decision is made on the decoded sequence rather than on a byte. Deciding
+// by byte escapes a C1 control written as one byte while passing the same
+// control written as two, which is the spelling a terminal in UTF-8 mode acts
+// on. Ordinary text is copied whole, so a word of Japanese does not turn into
+// hex, while a byte that decodes to nothing is escaped so the result stays
+// UTF-8 and stays measurable.
+template <typename Emit>
+inline QuotedArgvToken map_escaped_text(
+    std::string_view text, size_t offset, Emit emit) {
     QuotedArgvToken result;
     bool mapped  = false;
     size_t index = 0;
@@ -91,18 +96,8 @@ inline QuotedArgvToken escape_control_text(
             mapped        = true;
         }
 
-        // The decision is made on the decoded sequence rather than on a byte.
-        // Deciding by byte escapes a C1 control written as one byte while
-        // passing the same control written as two, which is the spelling a
-        // terminal in UTF-8 mode acts on. Ordinary text is copied whole, so a
-        // word of Japanese does not turn into hex, while a byte that decodes to
-        // nothing is escaped so the result stays UTF-8 and stays measurable.
         const Utf8Sequence at = next_utf8(text, index);
-        if (!at.valid || is_control_code_point(at.code)) {
-            result.text += escape_control_code(at.code);
-        } else {
-            result.text.append(text, index, at.length);
-        }
+        emit(result.text, at, text.substr(index, at.length));
         index += at.length;
     }
 
@@ -110,6 +105,26 @@ inline QuotedArgvToken escape_control_text(
         result.offset = result.text.size();
     }
     return result;
+}
+
+// Returns text with control characters replaced by printable escapes, along
+// with the offset that `offset` maps to in the result.
+//
+// Every string a diagnostic prints can carry attacker bytes, whether it came
+// from argv or from the environment. Escaping keeps an embedded escape sequence
+// from reaching the terminal and keeps the caret column honest, since a raw
+// control character occupies no width of its own.
+inline QuotedArgvToken escape_control_text(
+    std::string_view text, size_t offset) {
+    return map_escaped_text(
+        text, offset,
+        [](std::string& out, const Utf8Sequence& at, std::string_view bytes) {
+            if (!at.valid || is_control_code_point(at.code)) {
+                out += escape_control_code(at.code);
+            } else {
+                out += bytes;
+            }
+        });
 }
 
 // Returns text with control characters replaced by printable escapes.
@@ -131,35 +146,23 @@ inline QuotedArgvToken quote_cmdline_token(
         return escape_control_text(token, offset);
     }
 
-    QuotedArgvToken result;
+    QuotedArgvToken result = map_escaped_text(
+        token, offset,
+        [](std::string& out, const Utf8Sequence& at, std::string_view bytes) {
+            if (at.code == U'\'' && at.valid) {
+                out += "'\\''";
+            } else if (!at.valid || is_control_code_point(at.code)) {
+                out += escape_control_code(at.code);
+            } else {
+                out += bytes;
+            }
+        });
+
+    // Wrap the escaped content in quotes, moving the mapped offset past the
+    // opening quote.
+    result.text.insert(result.text.begin(), '\'');
     result.text.push_back('\'');
-
-    bool mapped  = false;
-    size_t index = 0;
-    while (index < token.size()) {
-        if (!mapped && index >= offset) {
-            result.offset = result.text.size();
-            mapped        = true;
-        }
-
-        // Decoded sequences for the same reason as escape_control_text: a
-        // control is a control however it was encoded, and a byte that decodes
-        // to nothing cannot be printed as itself.
-        const Utf8Sequence at = next_utf8(token, index);
-        if (at.code == U'\'' && at.valid) {
-            result.text += "'\\''";
-        } else if (!at.valid || is_control_code_point(at.code)) {
-            result.text += escape_control_code(at.code);
-        } else {
-            result.text.append(token, index, at.length);
-        }
-        index += at.length;
-    }
-
-    if (!mapped) {
-        result.offset = result.text.size();
-    }
-    result.text.push_back('\'');
+    result.offset += 1;
     return result;
 }
 
