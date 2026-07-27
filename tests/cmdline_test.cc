@@ -887,6 +887,25 @@ TEST(CmdlineTest, RejectsShortBlocksWithValueOptions) {
     EXPECT_EQ(cmdline_error_message(parsed.error()), "unknown option: -vo");
 }
 
+TEST(CmdlineTest, GroupedShortSwitchesEachSet) {
+    // A block of distinct short switches sets every one it names, which is the
+    // reason grouping exists. A declared switch left out of the block stays
+    // unset.
+    const char* argv[] = {"tool", "-ab"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --alpha/-a  Alpha.
+          --beta/-b   Beta.
+          --gamma/-g  Gamma.
+    )">(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->opt<"--alpha">());
+    EXPECT_TRUE(parsed->opt<"--beta">());
+    EXPECT_FALSE(parsed->opt<"--gamma">());
+}
+
 TEST(CmdlineTest, AccessorPrefixesSelectOnlyMatchingNameType) {
     const char* argv[] = {"tool", "-vv"};
 
@@ -1312,6 +1331,53 @@ TEST(CmdlineTest, TryParseCmdlineReportsEnvAndDefaultTypedValueContext) {
     EXPECT_NE(
         fallback_diagnostic.find("^-- 'bad' is not a valid runtime-port"),
         std::string::npos);
+}
+
+TEST(CmdlineTest, ValueSourcePrecedenceIsArgvThenEnvThenDefault) {
+    // A value can come from three places at once, and the order between them is
+    // fixed: an argv value wins over the environment, which wins over the
+    // default. Only the fallback cases were covered before, so a silent
+    // inversion of the priority would not have shown.
+    SavedEnv saved("CMDLINE_PRECEDENCE_NAME");
+    constexpr char kSpec[] = R"(
+        _Options
+          --name=  Name. [env: CMDLINE_PRECEDENCE_NAME] [default: from-default]
+    )";
+
+    setenv("CMDLINE_PRECEDENCE_NAME", "from-env", 1);
+    const char* argv_value[] = {"tool", "--name", "from-argv"};
+    auto argv_wins           = try_parse_cmdline<kSpec>(3, argv_value);
+    ASSERT_TRUE(argv_wins) << cmdline_error_message(argv_wins.error());
+    EXPECT_EQ(argv_wins->opt<"--name">(), "from-argv");
+
+    // With no argv value, a present environment value wins over the default.
+    const char* no_argv[] = {"tool"};
+    auto env_wins         = try_parse_cmdline<kSpec>(1, no_argv);
+    ASSERT_TRUE(env_wins) << cmdline_error_message(env_wins.error());
+    EXPECT_EQ(env_wins->opt<"--name">(), "from-env");
+
+    // With neither, the default is used.
+    unsetenv("CMDLINE_PRECEDENCE_NAME");
+    auto default_wins = try_parse_cmdline<kSpec>(1, no_argv);
+    ASSERT_TRUE(default_wins) << cmdline_error_message(default_wins.error());
+    EXPECT_EQ(default_wins->opt<"--name">(), "from-default");
+}
+
+TEST(CmdlineTest, RequiredOptionIsSatisfiedByEnvironmentValue) {
+    // A required option needs a value from some source, and the environment is
+    // one of them, so a present environment value satisfies the requirement
+    // rather than leaving it to report as missing.
+    SavedEnv saved("CMDLINE_REQUIRED_TOKEN");
+    setenv("CMDLINE_REQUIRED_TOKEN", "from-env", 1);
+
+    const char* argv[] = {"tool"};
+    auto parsed        = try_parse_cmdline<R"(
+        _Options
+          --token=  Access token. [env: CMDLINE_REQUIRED_TOKEN] [required]
+    )">(1, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--token">(), "from-env");
 }
 
 TEST(CmdlineTest, ParseCmdlinePrintsInvalidEnvironmentWarnings) {
@@ -2483,6 +2549,25 @@ TEST(CmdlineTest, QuestionPositionalAcceptsZeroOrOneValue) {
           <config>?  Optional config.
     )">("tool"));
     EXPECT_NE(plain.find("<config>?"), std::string::npos);
+}
+
+TEST(CmdlineTest, RequiredVariadicPositionalRejectsZeroValues) {
+    // A '+' positional means one or more, so no values at all is an error that
+    // names the argument, the same as a missing scalar. Only the '*' zero case
+    // and missing scalars were covered before.
+    const char* argv[] = {"tool"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <files>+  One or more files.
+    )">(1, argv);
+
+    ASSERT_FALSE(parsed);
+    EXPECT_EQ(parsed.error().code, ErrorCode::kUnderflow);
+    EXPECT_EQ(
+        cmdline_error_message(parsed.error()),
+        "missing positional argument: files");
+    EXPECT_TRUE(parsed.error().location.has_location);
 }
 
 TEST(CmdlineTest, ToggleableSwitchesUseLastInstance) {
