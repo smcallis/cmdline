@@ -3231,6 +3231,11 @@ TEST(CmdlineTest, LongSpecsCompileAndParse) {
     // Expanding one term per line capped a spec at what clang accepts in a fold
     // expression, which is 256. Prose is most of a long spec, so 300 lines of
     // it is the case to hold: only the declarations below need a term each.
+    //
+    // The count cannot go much higher here. join_specs doubles the text to
+    // build it, so the spec costs more to assemble than to parse, and that
+    // assembly is what the budget runs out on rather than anything being
+    // measured.
     constexpr auto kLongSpec = join_specs<
         repeated_lines<"      A note about what this tool does.\n", 300>(),
         R"(

@@ -19,9 +19,12 @@ struct FixedString {
     constexpr FixedString() = default;
 
     constexpr FixedString(const char (&text)[kSize]) {
-        // memcpy isn't compatible with constexpr.
-        for (size_t index = 0; index < kSize; ++index) {
-            value[index] = text[index];
+        // memcpy is not available during constant evaluation. Pointers are used
+        // rather than indexing because a constant evaluator charges a step per
+        // call, and operator[] with size() is three calls a byte.
+        char* out = value;
+        for (const char* in = text; in != text + kSize;) {
+            *out++ = *in++;
         }
     }
 
@@ -40,9 +43,11 @@ struct StaticText {
     constexpr StaticText() = default;
 
     constexpr explicit StaticText(std::string_view text) {
-        // memcpy isn't compatible with constexpr.
-        for (size_t index = 0; index < N && index < text.size(); ++index) {
-            value[index] = text[index];
+        // Pointers rather than indexing, for the reason FixedString gives.
+        const size_t count = text.size() < N ? text.size() : N;
+        char* out          = value.data();
+        for (const char* in = text.data(), *end = in + count; in != end;) {
+            *out++ = *in++;
         }
     }
 
@@ -271,11 +276,13 @@ constexpr bool is_oneof(char c, std::string_view text) {
 
 // Counts spaces and tabs before the first non-space character.
 constexpr size_t leading_indent(std::string_view text) {
-    size_t count = 0;
-    while (count < text.size() && is_horizontal_space(text[count])) {
-        ++count;
+    const char* begin = text.data();
+    const char* pos   = begin;
+    const char* end   = begin + text.size();
+    while (pos != end && is_horizontal_space(*pos)) {
+        ++pos;
     }
-    return count;
+    return static_cast<size_t>(pos - begin);
 }
 
 // Returns true when a line has no user-visible content.
@@ -303,9 +310,12 @@ constexpr size_t common_indent(std::string_view text) {
         size_t next = line_end_from_offset(text, offset);
 
         std::string_view line(text.data() + offset, next - offset);
-        if (!is_blank(line)) {
-            size_t indent = leading_indent(line);
-            found         = true;
+
+        // A line is blank exactly when its indent runs to its end, so one scan
+        // answers both questions.
+        const size_t indent = leading_indent(line);
+        if (indent != line.size()) {
+            found = true;
             if (indent < best) {
                 best = indent;
             }
