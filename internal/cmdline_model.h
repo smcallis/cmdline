@@ -160,10 +160,13 @@ struct Option {
 };
 
 // Preserves one parsed spec line for generated usage text.
+//
+// An argument or option line names its declaration by index rather than holding
+// a copy, so a line and the declaration it renders cannot disagree, and a line
+// of prose costs nothing but its text.
 struct SpecLine {
     LineType type = LineType::kBlank;
-    PosArg pos_arg;
-    Option option;
+    size_t index  = 0;
     std::string text;
     size_t indent = 0;
 
@@ -172,38 +175,22 @@ struct SpecLine {
 
     // Returns a preserved heading line.
     static SpecLine make_heading(std::string text, size_t line_indent) {
-        SpecLine line;
-        line.type   = LineType::kHeading;
-        line.text   = std::move(text);
-        line.indent = line_indent;
-        return line;
+        return {LineType::kHeading, 0, std::move(text), line_indent};
     }
 
     // Returns a preserved raw-text help line.
     static SpecLine make_raw_text(std::string text, size_t line_indent) {
-        SpecLine line;
-        line.type   = LineType::kRawText;
-        line.text   = std::move(text);
-        line.indent = line_indent;
-        return line;
+        return {LineType::kRawText, 0, std::move(text), line_indent};
     }
 
     // Returns a preserved positional-argument line.
-    static SpecLine make_pos_arg(PosArg arg, size_t line_indent) {
-        SpecLine line;
-        line.type    = LineType::kArg;
-        line.pos_arg = std::move(arg);
-        line.indent  = line_indent;
-        return line;
+    static SpecLine make_pos_arg(size_t arg_index, size_t line_indent) {
+        return {LineType::kArg, arg_index, {}, line_indent};
     }
 
     // Returns a preserved option line.
-    static SpecLine make_option(Option option, size_t line_indent = 0) {
-        SpecLine line;
-        line.type   = LineType::kOption;
-        line.option = std::move(option);
-        line.indent = line_indent;
-        return line;
+    static SpecLine make_option(size_t opt_index, size_t line_indent = 0) {
+        return {LineType::kOption, opt_index, {}, line_indent};
     }
 };
 
@@ -221,19 +208,29 @@ inline bool is_help_option(const Option& option) {
     return uses_only_help_names(option.long_name, option.short_name);
 }
 
-// Appends the built-in help switch when no user help line was declared.
-inline std::vector<SpecLine> lines_with_help(
-    const std::vector<SpecLine>& lines) {
+// The lines to render together with the options they index into.
+struct UsageLines {
+    std::vector<SpecLine> lines;
+    std::vector<Option> opts;
+};
+
+// Adds the built-in help switch unless the spec declared one itself.
+//
+// The switch is not a declaration, so making room for it means extending both
+// the lines and the options they name. It goes ahead of the first option a
+// reader will see, since the blank line under it separates it from what
+// follows. A spec whose every option is hidden has no such place, so it follows
+// the last option line, which keeps it inside the option section rather than
+// after whatever trails it.
+inline UsageLines lines_with_help(
+    const std::vector<SpecLine>& lines, const std::vector<Option>& opts) {
     for (const SpecLine& line : lines) {
-        if (line.type == LineType::kOption && is_help_option(line.option)) {
-            return lines;
+        if (line.type == LineType::kOption &&
+            is_help_option(opts[line.index])) {
+            return {lines, opts};
         }
     }
 
-    // The help line goes ahead of the first option a reader will see, since the
-    // separator under it needs something visible below it. With every option
-    // hidden there is no such place, so it follows the last option line, which
-    // keeps it inside the option section rather than after whatever trails it.
     size_t insert_at = lines.size();
     size_t indent    = kUsageItemIndent;
     bool separated   = false;
@@ -243,7 +240,7 @@ inline std::vector<SpecLine> lines_with_help(
             continue;
         }
 
-        if (!line.option.hidden) {
+        if (!opts[line.index].hidden) {
             insert_at = index;
             indent    = line.indent;
             separated = true;
@@ -254,20 +251,24 @@ inline std::vector<SpecLine> lines_with_help(
         indent    = line.indent;
     }
 
-    std::vector<SpecLine> result;
-    result.reserve(lines.size() + 2);
+    UsageLines result;
+    result.opts = opts;
+    result.opts.push_back(help_option());
+    const size_t help_index = result.opts.size() - 1;
+
+    result.lines.reserve(lines.size() + 2);
     for (size_t index = 0; index < lines.size(); ++index) {
         if (index == insert_at) {
-            result.push_back(SpecLine::make_option(help_option(), indent));
+            result.lines.push_back(SpecLine::make_option(help_index, indent));
             if (separated) {
-                result.push_back(SpecLine::make_blank());
+                result.lines.push_back(SpecLine::make_blank());
             }
         }
-        result.push_back(lines[index]);
+        result.lines.push_back(lines[index]);
     }
 
     if (insert_at >= lines.size()) {
-        result.push_back(SpecLine::make_option(help_option(), indent));
+        result.lines.push_back(SpecLine::make_option(help_index, indent));
     }
     return result;
 }

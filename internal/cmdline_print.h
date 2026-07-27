@@ -487,11 +487,11 @@ inline void append_spaces(std::string& output, size_t current, size_t target) {
 
 // Returns the column where positional descriptions should start.
 inline size_t positional_description_column(
-    const std::vector<SpecLine>& lines) {
+    const std::vector<SpecLine>& lines, const std::vector<PosArg>& args) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
         if (line.type == LineType::kArg) {
-            column = std::max(column, line.pos_arg.usage_width() + 2);
+            column = std::max(column, args[line.index].usage_width() + 2);
         }
     }
     return column;
@@ -499,12 +499,16 @@ inline size_t positional_description_column(
 
 // Returns the absolute column where option description rails should start.
 inline size_t option_description_rail_column(
-    const std::vector<SpecLine>& lines) {
+    const std::vector<SpecLine>& lines, const std::vector<Option>& opts) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
-        if (line.type == LineType::kOption && !line.option.hidden) {
-            column =
-                std::max(column, line.indent + line.option.usage_width() + 2);
+        if (line.type != LineType::kOption) {
+            continue;
+        }
+
+        const Option& option = opts[line.index];
+        if (!option.hidden) {
+            column = std::max(column, line.indent + option.usage_width() + 2);
         }
     }
     return column;
@@ -512,14 +516,18 @@ inline size_t option_description_rail_column(
 
 // Returns the absolute column where option attribute blocks should start.
 inline size_t option_attribute_column(
-    const std::vector<SpecLine>& lines, size_t rail_col) {
+    const std::vector<SpecLine>& lines, const std::vector<Option>& opts,
+    size_t rail_col) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
-        if (line.type == LineType::kOption && !line.option.hidden &&
-            !line.option.default_value.empty()) {
+        if (line.type != LineType::kOption) {
+            continue;
+        }
+
+        const Option& option = opts[line.index];
+        if (!option.hidden && !option.default_value.empty()) {
             column = std::max(
-                column,
-                rail_col + 3 + display_width(line.option.description) + 2);
+                column, rail_col + 3 + display_width(option.description) + 2);
         }
     }
     return column;
@@ -536,6 +544,8 @@ struct UsageColumns {
 struct UsageWriter {
     std::string& output;
     const FaceMap& faces;
+    const std::vector<PosArg>& args;
+    const std::vector<Option>& opts;
     UsageColumns columns;
     bool color{};
     bool in_option_detail{};
@@ -767,13 +777,13 @@ struct UsageWriter {
                 break;
 
             case LineType::kArg:
-                append_positional(line.pos_arg, line.indent);
+                append_positional(args[line.index], line.indent);
                 reset_option_detail();
                 break;
 
             case LineType::kOption:
-                if (!line.option.hidden) {
-                    append_option(line.option, line.indent);
+                if (!opts[line.index].hidden) {
+                    append_option(opts[line.index], line.indent);
                 } else {
                     reset_option_detail();
                 }
@@ -785,19 +795,20 @@ struct UsageWriter {
 // Formats complete usage text for a parsed runtime spec.
 inline std::string usage_string(
     std::string_view program, const std::vector<SpecLine>& lines,
-    const std::vector<PosArg>& args, const FaceMap& faces, bool color = false) {
+    const std::vector<PosArg>& args, const std::vector<Option>& opts,
+    const FaceMap& faces, bool color = false) {
 
     std::string output;
-    std::vector<SpecLine> usage_lines = lines_with_help(lines);
+    const UsageLines usage = lines_with_help(lines, opts);
 
-    size_t opt_col = option_description_rail_column(usage_lines);
+    size_t opt_col = option_description_rail_column(usage.lines, usage.opts);
     UsageColumns columns{
-        positional_description_column(usage_lines),
+        positional_description_column(usage.lines, args),
         opt_col,
-        option_attribute_column(usage_lines, opt_col),
+        option_attribute_column(usage.lines, usage.opts, opt_col),
     };
 
-    UsageWriter writer{output, faces, columns, color};
+    UsageWriter writer{output, faces, args, usage.opts, columns, color};
 
     output += "\n";
     writer.append_line_prefix(0);
@@ -822,7 +833,7 @@ inline std::string usage_string(
     output += "\n";
     writer.append_blank_line();
 
-    for (const SpecLine& line : usage_lines) {
+    for (const SpecLine& line : usage.lines) {
         writer.append_line(line);
     }
 
@@ -833,9 +844,11 @@ inline std::string usage_string(
 // Prints complete usage text for a parsed runtime spec.
 inline void print_usage(
     FILE* file, std::string_view program, const std::vector<SpecLine>& lines,
-    const std::vector<PosArg>& args, const FaceMap& faces) {
+    const std::vector<PosArg>& args, const std::vector<Option>& opts,
+    const FaceMap& faces) {
     const bool color = color_enabled(file);
-    fmt::print(file, "{}", usage_string(program, lines, args, faces, color));
+    fmt::print(
+        file, "{}", usage_string(program, lines, args, opts, faces, color));
 }
 
 // Prints a final diagnostic and exits with the corresponding error status.

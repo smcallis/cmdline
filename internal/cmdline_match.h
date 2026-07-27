@@ -272,7 +272,7 @@ class Invocation {
 
     // Prints generated usage text to `file`.
     void usage(FILE* file = stdout) const {
-        print_usage(file, _program, _lines, _args, _faces);
+        print_usage(file, _program, _lines, _args, _opts, _faces);
     }
 
     // Returns non-fatal warnings encountered while parsing values.
@@ -597,12 +597,12 @@ class Invocation {
 
                 case LineType::kArg:
                     _lines.push_back(
-                        SpecLine::make_pos_arg(_args[line.index], line.indent));
+                        SpecLine::make_pos_arg(line.index, line.indent));
                     break;
 
                 case LineType::kOption:
                     _lines.push_back(
-                        SpecLine::make_option(_opts[line.index], line.indent));
+                        SpecLine::make_option(line.index, line.indent));
                     break;
             }
         }

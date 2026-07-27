@@ -2940,10 +2940,10 @@ TEST(CmdlineTest, UsageStylesAPlaceholderUnderItsFaceName) {
 
     ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
 
-    const std::string colored =
-        usage_string("tool", {}, parsed->args(), parsed->faces(), true);
-    const std::string plain =
-        usage_string("tool", {}, parsed->args(), parsed->faces(), false);
+    const std::string colored = usage_string(
+        "tool", {}, parsed->args(), parsed->opts(), parsed->faces(), true);
+    const std::string plain = usage_string(
+        "tool", {}, parsed->args(), parsed->opts(), parsed->faces(), false);
 
     // The two semantic faces are distinct colors, and neither is the default
     // face, so a placeholder losing its face would drop the escape entirely.
