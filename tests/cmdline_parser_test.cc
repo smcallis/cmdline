@@ -1271,6 +1271,43 @@ TEST(CmdlineParserTest, KeepsStringOptionDescriptionAfterEquals) {
     EXPECT_EQ(spec->opts[0].description.view(spec->source), "Access token.");
 }
 
+// Duplicate detection walks the long names in fingerprint order, and an option
+// with no long name has no fingerprint to sort by. Leaving such an option in
+// that order would end the walk early, hiding every duplicate declared after
+// it.
+TEST(CmdlineParserTest, FindsDuplicatesPastAShortOnlyOption) {
+    constexpr auto after_short = parse_and_check_spec<R"(
+        _Options
+          -a=          Short only, so no long name.
+          -b=          Short only as well.
+          --repeated=  One.
+          --repeated=  The same again.
+    )">();
+    ASSERT_FALSE(after_short.has_value());
+    EXPECT_EQ(after_short.error().error_message(), "duplicate option name");
+
+    // The same for a negative form, which is searched for among long names.
+    constexpr auto negated = parse_and_check_spec<R"(
+        _Options
+          -c=           Short only.
+          -d=           Short only as well.
+          --feature>    Toggleable.
+          --no-feature  Declared negative form.
+    )">();
+    ASSERT_FALSE(negated.has_value());
+    EXPECT_EQ(negated.error().error_message(), "duplicate option name");
+
+    // A short-only option among unique long names is still accepted.
+    constexpr auto fine = parse_and_check_spec<R"(
+        _Options
+          -e=        Short only.
+          -f=        Short only as well.
+          --first=   One.
+          --second=  Another.
+    )">();
+    EXPECT_TRUE(fine.has_value());
+}
+
 // Option names are compared through an integer fingerprint of their length and
 // their first and last byte, so text is only compared for a pair that
 // fingerprint alike. Names that fingerprint alike without being equal are the

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -110,97 +111,97 @@ constexpr ParseStatus check_duplicate_arguments(const ParsedSpec<N, M>& spec) {
     return {};
 }
 
-// Reduces a name to an integer that equal names always share.
+// Hashes a name so that names differing anywhere get different keys.
 //
-// Length with the first and last byte separates all but deliberately similar
-// names, and costs three reads instead of one comparison per byte. Zero is
-// reserved for an absent name, so a present name never fingerprints to it.
-constexpr uint32_t name_fingerprint(std::string_view name) {
-    if (name.empty()) {
-        return 1;
+// Sorting by this key puts equal names together, and text is compared only
+// within a run sharing a key. A key built from length with the first and last
+// byte is cheaper but too coarse: `--opt0000` through `--opt0399` would share
+// ten keys between four hundred names, leaving runs long enough to be quadratic
+// again. Zero marks an absent name, so a present one never hashes to it.
+//
+// FNV-1a, seeded so that a prefix can be hashed before the name it precedes.
+constexpr uint32_t name_hash(
+    std::string_view name, uint32_t seed = 0x811C9DC5u) {
+    uint32_t hash = seed;
+    for (const char *pos = name.data(), *end = pos + name.size(); pos != end;
+         ++pos) {
+        hash ^= static_cast<unsigned char>(*pos);
+        hash *= 0x01000193u;
     }
-
-    const auto first = static_cast<unsigned char>(name.front());
-    const auto last  = static_cast<unsigned char>(name.back());
-    return static_cast<uint32_t>(name.size() & 0xFFFF) << 16 |
-           static_cast<uint32_t>(first) << 8 | static_cast<uint32_t>(last);
+    return hash != 0 ? hash : 1;
 }
 
-// One option's spellings as integers, so a pair that cannot collide is ruled
-// out without comparing any text. Comparing every pair is unavoidable, but
-// comparing their names is not, and a name comparison costs a
-// constant-evaluation step per byte where an integer costs one.
+// One option's spellings as hashes, so text is compared only for names that
+// could actually be equal.
 struct OptionNames {
     uint32_t long_name     = 0;
-    uint32_t short_name    = 0;
     uint32_t negative_form = 0;
     bool only_help_names   = false;
 };
 
-// Fingerprints every spelling one option answers to.
+// Hashes the spellings one option answers to.
 template <size_t N, size_t M>
 constexpr OptionNames option_names(
     const ParsedSpec<N, M>& spec, const OptSpec& option) {
     OptionNames names;
     names.only_help_names = option_uses_only_help_names(spec, option);
-    if (option.short_name) {
-        names.short_name =
-            name_fingerprint(option.short_name.view(spec.source));
-    }
-
     if (!option.long_name) {
         return names;
     }
 
     const std::string_view long_name = option.long_name.view(spec.source);
-    names.long_name                  = name_fingerprint(long_name);
+    names.long_name                  = name_hash(long_name);
     if (option.has_negative_form()) {
-        // The implicit spelling is "no-" ahead of the long name, so its length
-        // and last byte follow from the name and its first byte is always 'n'.
-        names.negative_form =
-            static_cast<uint32_t>((long_name.size() + 3) & 0xFFFF) << 16 |
-            static_cast<uint32_t>('n') << 8 |
-            static_cast<uint32_t>(static_cast<unsigned char>(long_name.back()));
+        // The implicit spelling is "no-" ahead of the long name, so hashing the
+        // prefix first gives the same key the whole spelling would.
+        names.negative_form = name_hash(long_name, name_hash("no-"));
     }
     return names;
 }
 
-// Checks that no accepted spelling for `left` duplicates one for `right`.
+// Collects the options that have a long name into `order`, sorted by that
+// name's hash so equal names sit beside each other, and returns how many there
+// are. An option with no long name is left out rather than sorted to an end.
 //
-// Each comparison consults the fingerprints first, so text is only compared for
-// a pair whose names could actually be equal.
-template <size_t N, size_t M>
-constexpr ParseStatus check_duplicate_option_names(
-    const ParsedSpec<N, M>& spec, const OptSpec& left,
-    const OptionNames& left_names, const OptSpec& right,
-    const OptionNames& right_names) {
-    if (left_names.long_name != 0 &&
-        left_names.long_name == right_names.long_name &&
-        same_text(spec, left.long_name, right.long_name)) {
-        return Unexpected(
-            make_error(spec, right.long_name, ParseError::kDuplicateOpt));
+// The sort has to be O(n log n), since an insertion sort on keys that arrive
+// out of order costs as much as comparing every pair, which is what this
+// avoids.
+template <size_t N>
+constexpr size_t order_by_long_name(
+    std::array<size_t, N>& order, const std::array<OptionNames, N>& names,
+    size_t count) {
+    size_t total = 0;
+    for (size_t index = 0; index < count; ++index) {
+        if (names[index].long_name != 0) {
+            order[total++] = index;
+        }
     }
 
-    if (left_names.short_name != 0 &&
-        left_names.short_name == right_names.short_name &&
-        same_text(spec, left.short_name, right.short_name)) {
-        return Unexpected(
-            make_error(spec, right.short_name, ParseError::kDuplicateOpt));
-    }
+    std::sort(
+        order.begin(), order.begin() + static_cast<std::ptrdiff_t>(total),
+        [&names](size_t left, size_t right) {
+            return names[left].long_name < names[right].long_name;
+        });
+    return total;
+}
 
-    const bool left_negates =
-        left_names.negative_form != 0 &&
-        left_names.negative_form == right_names.long_name &&
-        left.negative_form_matches(spec.source, right.long_name);
-    const bool right_negates =
-        right_names.negative_form != 0 &&
-        right_names.negative_form == left_names.long_name &&
-        right.negative_form_matches(spec.source, left.long_name);
-    if (left_negates || right_negates) {
-        return Unexpected(
-            make_error(spec, right.long_name, ParseError::kDuplicateOpt));
+// Returns the first position in `order` whose long name hashes to `hash`, or
+// `total` when none does.
+template <size_t N>
+constexpr size_t lower_bound_by_hash(
+    const std::array<size_t, N>& order, const std::array<OptionNames, N>& names,
+    size_t total, uint32_t hash) {
+    size_t low  = 0;
+    size_t high = total;
+    while (low < high) {
+        const size_t mid = low + (high - low) / 2;
+        if (names[order[mid]].long_name < hash) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
     }
-    return {};
+    return low;
 }
 
 // Checks that value-related tags are only attached to value options.
@@ -280,9 +281,9 @@ constexpr ParseStatus check_option(
 
 // Checks options for reserved names, invalid defaults, and duplicate names.
 //
-// Spellings are fingerprinted once per option ahead of the pair loop. Doing it
-// inside would refingerprint each option once per partner, which is the same
-// per-pair text cost the fingerprints exist to avoid.
+// Every spelling is answered by a lookup rather than by comparing each option
+// against every other. Comparing pairs was the only quadratic step in checking
+// a spec, and with enough options it was most of the work a compiler did.
 template <size_t N, size_t M>
 constexpr ParseStatus check_options(const ParsedSpec<N, M>& spec) {
     std::array<OptionNames, N> names{};
@@ -290,12 +291,16 @@ constexpr ParseStatus check_options(const ParsedSpec<N, M>& spec) {
     for (size_t i = 0; i < spec.nopt; ++i) {
         names[i] = option_names(spec, spec.opts[i]);
 
+        ParseStatus status = check_option(spec, spec.opts[i]);
+        if (!status) {
+            return Unexpected(status.error());
+        }
+
         // Two options answering to nothing but help spellings are duplicates of
-        // each other, so the second one is the error. Counting them here rather
-        // than pairing them keeps that out of the loop below.
+        // each other, so the second one is the error.
         if (names[i].only_help_names) {
-            const OptSpec& option = spec.opts[i];
             if (saw_help_names) {
+                const OptSpec& option = spec.opts[i];
                 TextRange name =
                     option.long_name ? option.long_name : option.short_name;
                 return Unexpected(
@@ -305,19 +310,66 @@ constexpr ParseStatus check_options(const ParsedSpec<N, M>& spec) {
         }
     }
 
+    // A short name is one letter, so its own byte indexes the table that finds
+    // a repeat of it.
+    std::array<bool, 256> short_taken{};
     for (size_t i = 0; i < spec.nopt; ++i) {
-        const auto& left = spec.opts[i];
-
-        ParseStatus status = check_option(spec, left);
-        if (!status) {
-            return Unexpected(status.error());
+        const OptSpec& option = spec.opts[i];
+        if (!option.short_name) {
+            continue;
         }
 
-        for (size_t j = i + 1; j < spec.nopt; ++j) {
-            ParseStatus duplicate = check_duplicate_option_names(
-                spec, left, names[i], spec.opts[j], names[j]);
-            if (!duplicate) {
-                return Unexpected(duplicate.error());
+        const auto letter = static_cast<unsigned char>(
+            option.short_name.view(spec.source).front());
+        if (short_taken[letter]) {
+            return Unexpected(
+                make_error(spec, option.short_name, ParseError::kDuplicateOpt));
+        }
+        short_taken[letter] = true;
+    }
+
+    std::array<size_t, N> order{};
+    const size_t total = order_by_long_name(order, names, spec.nopt);
+
+    // Only a run sharing a fingerprint is compared as text.
+    for (size_t at = 1; at < total; ++at) {
+        const size_t index = order[at];
+        for (size_t back = at; back-- > 0;) {
+            const size_t other = order[back];
+            if (names[other].long_name != names[index].long_name) {
+                break;
+            }
+
+            if (same_text(
+                    spec, spec.opts[other].long_name,
+                    spec.opts[index].long_name)) {
+                const size_t later = index > other ? index : other;
+                return Unexpected(make_error(
+                    spec, spec.opts[later].long_name,
+                    ParseError::kDuplicateOpt));
+            }
+        }
+    }
+
+    // An implicit `no-` spelling collides with a declared long name, so each
+    // one is searched for among those names instead of compared against each
+    // option.
+    for (size_t i = 0; i < spec.nopt; ++i) {
+        if (names[i].negative_form == 0) {
+            continue;
+        }
+
+        for (size_t at = lower_bound_by_hash(
+                 order, names, total, names[i].negative_form);
+             at < total && names[order[at]].long_name == names[i].negative_form;
+             ++at) {
+            const size_t other = order[at];
+            if (spec.opts[i].negative_form_matches(
+                    spec.source, spec.opts[other].long_name)) {
+                const size_t later = i > other ? i : other;
+                return Unexpected(make_error(
+                    spec, spec.opts[later].long_name,
+                    ParseError::kDuplicateOpt));
             }
         }
     }
