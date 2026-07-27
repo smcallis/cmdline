@@ -54,11 +54,9 @@ struct StaticText {
     constexpr const char* data() const { return value.data(); }
     constexpr size_t size() const { return N; }
     constexpr bool empty() const { return N == 0; }
-    constexpr char operator[](size_t index) const { return value[index]; }
     constexpr std::string_view view() const { return {data(), size()}; }
 
     constexpr operator std::string_view() const { return view(); }
-    constexpr bool operator==(const StaticText& other) const = default;
 };
 
 // Owns fixed-capacity constexpr text assembled incrementally.
@@ -118,7 +116,6 @@ struct StaticString {
 
     constexpr const char* data() const { return value.data(); }
     constexpr size_t size() const { return length; }
-    constexpr bool empty() const { return length == 0; }
     constexpr std::string_view view() const { return {data(), size()}; }
 };
 
@@ -175,8 +172,6 @@ template <size_t kCapacity>
 struct TextRangeList {
     std::array<TextRange, kCapacity> values{};
     size_t count = 0;
-
-    constexpr bool operator==(const TextRangeList& other) const = default;
 };
 
 // Returns how many pieces a range splits into.

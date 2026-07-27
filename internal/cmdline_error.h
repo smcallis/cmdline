@@ -25,7 +25,6 @@
     __cpp_lib_expected >= 202202L
 #define CMDLINE_HAS_STD_EXPECTED 1
 #else
-#define CMDLINE_HAS_TL_EXPECTED 1
 // The 'tl/' spellings name the polyfill unambiguously, so they are searched
 // first. A bare 'expected.hpp' is a common enough file name that an unrelated
 // header could sit next to cmdline.h, and preferring it would shadow a
