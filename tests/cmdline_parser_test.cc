@@ -11,6 +11,7 @@ using namespace internal;
 
 namespace {
 
+using cmd_test::caret_pad;
 using cmd_test::kCanonicalSpec;
 
 // Parses and checks a spec while preserving expected-style errors for tests.
@@ -85,17 +86,6 @@ static_assert(
     ParseError::error_message(ParseError::kInvalidEnvName).size());
 
 #if CMDLINE_HAS_STATIC_ASSERT_MESSAGE
-// Returns how many spaces precede the caret marker in a generated diagnostic.
-constexpr size_t caret_pad(std::string_view message) {
-    const size_t caret = message.find("^--");
-    if (caret == std::string_view::npos) {
-        return std::string_view::npos;
-    }
-
-    const size_t line = message.rfind('\n', caret);
-    return caret - (line == std::string_view::npos ? 0 : line + 1);
-}
-
 // The worst case pairs the longest message with a spec line wide enough to push
 // the caret far to the right. An undersized buffer truncates it mid-word.
 static_assert(!make_static_assert_message<
@@ -1332,8 +1322,8 @@ TEST(CmdlineCheckTest, RejectsDuplicateArgumentNames) {
 }
 
 TEST(CmdlineParserTest, ReportsMalformedDeclarationsByKind) {
-    // Each of these error types had no test, so any of them could have been
-    // reporting a different failure than its name claims.
+    // Each error type is checked by the name it reports, so a rule that raised
+    // the wrong one would surface here rather than pass as its neighbor.
     constexpr auto no_arg_name = parse_spec<"<>">();
     ASSERT_FALSE(no_arg_name.has_value());
     EXPECT_EQ(no_arg_name.error().error_message(), "expected argument name");

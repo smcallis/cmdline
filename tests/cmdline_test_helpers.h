@@ -89,6 +89,19 @@ struct SavedColorEnv {
     void force_color_output() const { setenv("FORCE_COLOR", "1", 1); }
 };
 
+// Returns how many spaces precede the "^--" caret marker on its line in a
+// rendered diagnostic, which is where a reader sees it line up under the
+// offending token. Returns npos when there is no caret.
+constexpr size_t caret_pad(std::string_view text) {
+    const size_t caret = text.find("^--");
+    if (caret == std::string_view::npos) {
+        return std::string_view::npos;
+    }
+
+    const size_t line = text.rfind('\n', caret);
+    return caret - (line == std::string_view::npos ? 0 : line + 1);
+}
+
 inline std::string strip_ansi(std::string_view text) {
     std::string output;
     for (size_t i = 0; i < text.size();) {

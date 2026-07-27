@@ -26,9 +26,10 @@ namespace {
 
 using cmd_test::kCanonicalSpec;
 
-// The canonical spec lives in the shared header. Both test files once carried
-// their own copy, and the copies drifted while every index assertion in each
-// file stayed green because the option counts happened to match.
+// The canonical spec lives in the shared header so both test files assert
+// against the same declarations. A per-file copy can drift while every index
+// assertion stays green, since an option count can match across specs whose
+// options differ.
 constexpr auto& kSpec = kCanonicalSpec;
 
 constexpr char kOverrideSpec[] = R"(
@@ -216,6 +217,7 @@ struct QuoteDefaultType {
     }
 };
 
+using cmd_test::caret_pad;
 using cmd_test::SavedColorEnv;
 using cmd_test::SavedEnv;
 using cmd_test::strip_ansi;
@@ -323,10 +325,9 @@ const Option& option_named(
 // rather than fill a column.
 //
 // This decodes UTF-8 itself rather than calling the library's own predicate. An
-// oracle built from the code under test cannot fail when that code is wrong:
-// the first version of this helper shared its rule with the escaper and so
-// could not see that a C1 control written as two bytes was passing through
-// unescaped.
+// oracle built from the code under test cannot fail when that code is wrong, so
+// a C1 control written as two bytes and passed through unescaped is something
+// this can see and a shared-rule oracle cannot.
 //
 // A control here means a code point in [0x00,0x1F], 0x7F, or [0x80,0x9F],
 // however it was encoded. Overlong forms and surrogates count too, since a
@@ -509,8 +510,7 @@ TEST(CmdlineTest, UsageDisplaysBasenameForWindowsProgramPath) {
 TEST(CmdlineTest, UsageShowsDefaultsButNotEnvOrRequired) {
     // A default value is part of what a reader chooses between, so it is shown.
     // An env-variable name and the bare fact that an option is required are
-    // not, so a regression that echoed them, leaking a variable name into help,
-    // would be caught here.
+    // not.
     constexpr char kAttrSpec[] = R"(
         _Options
           --token=  Access token. [env: SECRET_TOKEN] [required]
@@ -1576,7 +1576,7 @@ TEST(CmdlineTest, RuntimeErrorCaretFollowsTruncatedProgramName) {
 
 TEST(CmdlineTest, NullProgramNameDoesNotShiftArguments) {
     // execve allows a null argv[0], so a caller can reach this. Dropping the
-    // slot used to shift every later token down and silently discard the first
+    // slot would shift every later token down and silently discard the first
     // real argument, which is how a security-relevant switch disappears.
     constexpr char kShiftSpec[] = R"(
         _Arguments
@@ -1648,18 +1648,6 @@ TEST(CmdlineTest, RejectsExtraPositionalArguments) {
     EXPECT_EQ(parsed.error().location.argument_index, 2);
 }
 
-// Returns the caret indent of a rendered diagnostic, which is what a reader
-// actually sees line up under the offending token.
-size_t caret_indent(std::string_view error) {
-    size_t caret = error.find("^--");
-    if (caret == std::string_view::npos) {
-        return std::string_view::npos;
-    }
-
-    size_t line = error.rfind('\n', caret);
-    return caret - (line + 1);
-}
-
 TEST(CmdlineTest, CaretAlignsUnderMultiByteText) {
     const char* argv[] = {"prog", "éééé", "bad"};
     CmdlineError error{
@@ -1672,7 +1660,7 @@ TEST(CmdlineTest, CaretAlignsUnderMultiByteText) {
         format_cmdline_error(error, 3, argv, default_syntax_faces(), false);
 
     // "prog éééé " is ten columns even though it is fourteen bytes.
-    EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 10);
+    EXPECT_EQ(caret_pad(rendered), std::string(" │  ").size() + 10);
 }
 
 TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
@@ -1688,7 +1676,7 @@ TEST(CmdlineTest, CaretAlignsUnderWideCharacters) {
 
     // Each ideograph occupies two terminal columns, so "prog 日本語 " is
     // twelve.
-    EXPECT_EQ(caret_indent(rendered), std::string(" │  ").size() + 12);
+    EXPECT_EQ(caret_pad(rendered), std::string(" │  ").size() + 12);
 }
 
 TEST(CmdlineTest, UnknownOptionContextMasksTheInlineValue) {
@@ -2309,7 +2297,7 @@ TEST(CmdlineTest, DashDigitRunsStayPositional) {
     EXPECT_EQ(run->arg<"values">(), (std::vector<int64_t>{-55}));
 
     // A run of digits and a run whose digits are not all the same take the
-    // same path, which is what entry 2 said they failed to do.
+    // same path.
     const char* mixed_argv[] = {"tool", "-51", "-55"};
     auto mixed               = try_parse_cmdline<kDigitSpec>(3, mixed_argv);
     ASSERT_TRUE(mixed) << cmdline_error_message(mixed.error());
@@ -2879,8 +2867,8 @@ TEST(CmdlineTest, HelpEscapeHatchRejectsBlocksWithUndeclaredLetters) {
         std::string spelling = token;
         const char* argv[]   = {"tool", spelling.c_str()};
 
-        // Reaching an error at all is the point: the pre-scan used to short
-        // circuit these into a successful help request.
+        // Reaching an error at all is the point: a block with an undeclared
+        // letter must not be read as a help request.
         auto parsed = try_parse_cmdline<kBlockSpec>(2, argv);
         ASSERT_FALSE(parsed) << token;
         EXPECT_EQ(
