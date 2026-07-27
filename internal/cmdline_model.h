@@ -46,13 +46,6 @@ struct PosArg {
         }
         return '\0';
     }
-
-    // Returns the display width of the positional usage token. Widths feed
-    // column alignment, so a name is measured in terminal columns rather than
-    // bytes and a non-ASCII one lines up with the rest.
-    size_t usage_width() const {
-        return display_width(name) + 2 + (marker() != '\0');
-    }
 };
 
 // Describes one option or switch declared by a command-line spec. `type_name`
@@ -108,53 +101,10 @@ struct Option {
         return short_form();
     }
 
-    // Returns the display width of the option value placeholder.
-    size_t value_label_width() const {
-        if (!takes_value) {
-            return 0;
-        }
-
-        if (!choices.empty()) {
-            size_t width = 2;
-            for (size_t index = 0; index < choices.size(); ++index) {
-                width += display_width(choices[index]);
-                if (index != 0) {
-                    ++width;
-                }
-            }
-            return width;
-        }
-
-        if (value_label_name.empty()) {
-            return 0;
-        }
-        return display_width(value_label_name) + 2;
-    }
-
-    // Returns the display width of the option usage token.
-    size_t usage_width() const {
-        size_t width = long_name.empty() ? display_width(short_form())
-                                         : long_usage_width();
-        if (!long_name.empty() && !short_name.empty()) {
-            width += 1 + display_width(short_form());
-        }
-
-        if (takes_value) {
-            width += 1 + value_label_width();
-        }
-        return width;
-    }
-
     // Returns whether this switch accepts the implicit '--no-' spelling.
     bool has_negative_form() const {
         return switch_has_negative_form(
             !long_name.empty(), takes_value, repeat);
-    }
-
-    // Returns the display width of the long option usage form.
-    size_t long_usage_width() const {
-        return has_negative_form() ? display_width(long_name) + 7
-                                   : display_width(long_form());
     }
 };
 

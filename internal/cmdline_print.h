@@ -517,13 +517,139 @@ inline void append_spaces(std::string& output, size_t current, size_t target) {
     }
 }
 
+// One styled run of a usage token: a face name and the text it styles. A token
+// is a list of runs, and both the rendered string and the display width derive
+// from it, so a width can no longer disagree with what is drawn.
+struct Span {
+    std::string_view face;
+    std::string text;
+};
+using Token = std::vector<Span>;
+
+// Returns the terminal-column width of a token, ignoring its styling.
+inline size_t token_width(const Token& token) {
+    size_t width = 0;
+    for (const Span& span : token) {
+        width += display_width(span.text);
+    }
+    return width;
+}
+
+// Returns the built-in help switch token.
+inline Token help_token() {
+    return {
+        {"cmdline-attr-bracket",  "["                         },
+        {"cmdline-help",          std::string(kHelpLongToken) },
+        {"cmdline-opt-separator", "/"                         },
+        {"cmdline-help",          std::string(kHelpShortToken)},
+        {"cmdline-attr-bracket",  "]"                         },
+    };
+}
+
+// Returns the positional argument token used in generated usage text.
+inline Token arg_usage_token(const PosArg& arg) {
+    Token token{
+        {"cmdline-arg-bracket", "<"     },
+        {arg.face_name,         arg.name},
+        {"cmdline-arg-bracket", ">"     },
+    };
+    if (char marker = arg.marker(); marker != '\0') {
+        token.push_back({"cmdline-arg-repeat", std::string(1, marker)});
+    }
+    return token;
+}
+
+// Appends the pipe-separated choice list to a token.
+inline void append_choices(Token& token, const Option& option) {
+    for (size_t index = 0; index < option.choices.size(); ++index) {
+        if (index != 0) {
+            token.push_back({"cmdline-opt-choice-separator", "|"});
+        }
+        token.push_back({{}, option.choices[index]});
+    }
+}
+
+// Appends the option value placeholder to a token.
+inline void append_value_label(Token& token, const Option& option) {
+    if (!option.takes_value) {
+        return;
+    }
+
+    if (!option.choices.empty()) {
+        token.push_back({"cmdline-opt-choice-bracket", "["});
+        append_choices(token, option);
+        token.push_back({"cmdline-opt-choice-bracket", "]"});
+        return;
+    }
+
+    if (option.value_label_name.empty()) {
+        return;
+    }
+
+    token.push_back({"cmdline-opt-value-bracket", "<"});
+    token.push_back({option.value_face_name, option.value_label_name});
+    token.push_back({"cmdline-opt-value-bracket", ">"});
+}
+
+// Appends the long option spelling to a token.
+inline void append_long_form(Token& token, const Option& option) {
+    if (option.has_negative_form()) {
+        token.push_back({"cmdline-opt-name", "--"});
+        token.push_back({"cmdline-opt-toggle", "[no-]"});
+        token.push_back({"cmdline-opt-name", option.long_name});
+        return;
+    }
+    token.push_back({"cmdline-opt-name", option.long_form()});
+}
+
+// Returns the option spelling used in generated usage text.
+inline Token option_usage_token(const Option& option) {
+    Token token;
+    if (!option.long_name.empty()) {
+        append_long_form(token, option);
+        if (!option.short_name.empty()) {
+            token.push_back({"cmdline-opt-separator", "/"});
+            token.push_back({"cmdline-opt-name", "-" + option.short_name});
+        }
+    } else {
+        token.push_back({"cmdline-opt-name", "-" + option.short_name});
+    }
+
+    if (option.takes_value) {
+        token.push_back({"cmdline-opt-value-separator", "="});
+        append_value_label(token, option);
+    }
+    return token;
+}
+
+// Returns the option repeat marker used in generated usage text.
+inline Token option_repeat_token(const Option& option) {
+    switch (option.repeat) {
+        case RepeatPolicy::kAll:
+            return {
+                {"cmdline-opt-repeat", "+"}
+            };
+        case RepeatPolicy::kFirst:
+            return {
+                {"cmdline-opt-repeat", "<"}
+            };
+        case RepeatPolicy::kLast:
+            return {
+                {"cmdline-opt-repeat", ">"}
+            };
+        case RepeatPolicy::kError: return {};
+    }
+    return {};
+}
+
 // Returns the column where positional descriptions should start.
 inline size_t positional_description_column(
     const std::vector<SpecLine>& lines, const std::vector<PosArg>& args) {
     size_t column = 0;
     for (const SpecLine& line : lines) {
         if (line.type == LineType::kArg) {
-            column = std::max(column, args[line.index].usage_width() + 2);
+            column = std::max(
+                column, token_width(arg_usage_token(args[line.index])) + 2);
         }
     }
     return column;
@@ -540,7 +666,9 @@ inline size_t option_description_rail_column(
 
         const Option& option = opts[line.index];
         if (!option.hidden) {
-            column = std::max(column, line.indent + option.usage_width() + 2);
+            column = std::max(
+                column,
+                line.indent + token_width(option_usage_token(option)) + 2);
         }
     }
     return column;
@@ -594,109 +722,13 @@ struct UsageWriter {
         return style(find_face(faces, name), text);
     }
 
-    // Returns the formatted built-in help switch token.
-    std::string help_token() const {
-        std::string token;
-        token += style("cmdline-attr-bracket", "[");
-        token += style("cmdline-help", kHelpLongToken);
-        token += style("cmdline-opt-separator", "/");
-        token += style("cmdline-help", kHelpShortToken);
-        token += style("cmdline-attr-bracket", "]");
-        return token;
-    }
-
-    // Returns the argument spelling used in generated usage text.
-    std::string arg_usage_token(const PosArg& arg) const {
-        std::string token;
-        token += style("cmdline-arg-bracket", "<");
-        token += style(arg.face_name, arg.name);
-        token += style("cmdline-arg-bracket", ">");
-
-        char marker = arg.marker();
-        if (marker != '\0') {
-            token += style("cmdline-arg-repeat", std::string(1, marker));
+    // Concatenates a token's runs into styled output.
+    std::string render(const Token& token) const {
+        std::string out;
+        for (const Span& span : token) {
+            out += style(span.face, span.text);
         }
-        return token;
-    }
-
-    // Returns the value placeholder used in usage and help text.
-    std::string option_value_label(const Option& option) const {
-        if (!option.takes_value) {
-            return "";
-        }
-
-        if (!option.choices.empty()) {
-            std::string label;
-            label += style("cmdline-opt-choice-bracket", "[");
-            label += join_choices(option);
-            label += style("cmdline-opt-choice-bracket", "]");
-            return label;
-        }
-
-        if (option.value_label_name.empty()) {
-            return "";
-        }
-
-        std::string label;
-        label += style("cmdline-opt-value-bracket", "<");
-        label += style(option.value_face_name, option.value_label_name);
-        label += style("cmdline-opt-value-bracket", ">");
-        return label;
-    }
-
-    // Returns the long option spelling used in generated usage text.
-    std::string option_long_usage_form(const Option& option) const {
-        if (option.has_negative_form()) {
-            std::string token;
-            token += style("cmdline-opt-name", "--");
-            token += style("cmdline-opt-toggle", "[no-]");
-            token += style("cmdline-opt-name", option.long_name);
-            return token;
-        }
-        return style("cmdline-opt-name", option.long_form());
-    }
-
-    // Returns the option spelling used in generated usage text.
-    std::string option_usage_token(const Option& option) const {
-        std::string token;
-        if (!option.long_name.empty()) {
-            token = option_long_usage_form(option);
-            if (!option.short_name.empty()) {
-                token += style("cmdline-opt-separator", "/");
-                token += style("cmdline-opt-name", "-" + option.short_name);
-            }
-        } else {
-            token = style("cmdline-opt-name", "-" + option.short_name);
-        }
-
-        if (option.takes_value) {
-            token += style("cmdline-opt-value-separator", "=");
-            token += option_value_label(option);
-        }
-        return token;
-    }
-
-    // Returns the repeat marker used in generated usage text.
-    std::string option_repeat_token(const Option& option) const {
-        switch (option.repeat) {
-            case RepeatPolicy::kAll:   return style("cmdline-opt-repeat", "+");
-            case RepeatPolicy::kFirst: return style("cmdline-opt-repeat", "<");
-            case RepeatPolicy::kLast:  return style("cmdline-opt-repeat", ">");
-            case RepeatPolicy::kError: return "";
-        }
-        return "";
-    }
-
-    // Returns the pipe-separated choice list used in usage text.
-    std::string join_choices(const Option& option) const {
-        std::string text;
-        for (size_t index = 0; index < option.choices.size(); ++index) {
-            if (index != 0) {
-                text += style("cmdline-opt-choice-separator", "|");
-            }
-            text += option.choices[index];
-        }
-        return text;
+        return out;
     }
 
     // Appends the global usage gutter.
@@ -708,11 +740,12 @@ struct UsageWriter {
 
     // Appends one positional argument help line.
     void append_positional(const PosArg& arg, size_t indent) {
-        std::string token = arg_usage_token(arg);
+        Token token = arg_usage_token(arg);
         append_line_prefix(indent);
-        output += token;
+        output += render(token);
 
-        append_spaces(output, indent + arg.usage_width(), indent + columns.arg);
+        append_spaces(
+            output, indent + token_width(token), indent + columns.arg);
         output += arg.description + "\n";
     }
 
@@ -723,14 +756,14 @@ struct UsageWriter {
             pending_option_spacer = false;
         }
 
-        std::string token = option_usage_token(option);
+        Token token = option_usage_token(option);
         append_line_prefix(indent);
-        output += token;
+        output += render(token);
 
-        size_t column = indent + option.usage_width();
+        size_t column = indent + token_width(token);
         append_spaces(output, column, columns.opt > 0 ? columns.opt - 1 : 0);
 
-        std::string marker = option_repeat_token(option);
+        std::string marker = render(option_repeat_token(option));
         if (marker.empty()) {
             output += " ";
         } else {
@@ -855,12 +888,12 @@ inline std::string usage_string(
     // the name would be.
     const std::string name = escaped(program);
     if (name.empty()) {
-        output += fmt::format(" {}", writer.help_token());
+        output += fmt::format(" {}", writer.render(help_token()));
     } else {
-        output += fmt::format(" {} {}", name, writer.help_token());
+        output += fmt::format(" {} {}", name, writer.render(help_token()));
     }
     for (const PosArg& arg : args) {
-        output += fmt::format(" {}", writer.arg_usage_token(arg));
+        output += fmt::format(" {}", writer.render(arg_usage_token(arg)));
     }
     output += "\n";
     writer.append_blank_line();
