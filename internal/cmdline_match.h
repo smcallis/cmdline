@@ -497,8 +497,8 @@ class Invocation {
         option.source          = Spec::raw.source.view();
         option.type_name       = Type::name;
         option.value_face_name = Spec::raw.opt_type_name(kIndex);
-        option.description      = to_description(option.spec.description);
-        option.default_value    = to_default_value(
+        option.description     = to_description(option.spec.description);
+        option.default_value   = to_default_value(
             option.spec.default_value, option.spec.default_quoted);
         if (option.spec.choices) {
             option.choices = split_choices(
@@ -1211,7 +1211,8 @@ Invocation<Spec>::parse_option_values(
     }
 
     if (!option.env_name().empty()) {
-        if (const char* value = std::getenv(std::string(option.env_name()).c_str())) {
+        if (const char* value =
+                std::getenv(std::string(option.env_name()).c_str())) {
             OwnedOptionValues env = environment_values(option, value);
             Expected<std::vector<typename Type::type>, CmdlineError> parsed =
                 parse_option_value_view<Type>(option, env.view());

@@ -552,9 +552,9 @@ inline Token help_token() {
 // Returns the positional argument token used in generated usage text.
 inline Token arg_usage_token(const PosArg& arg) {
     Token token{
-        {"cmdline-arg-bracket", "<"     },
+        {"cmdline-arg-bracket", "<"       },
         {arg.face_name,         arg.name()},
-        {"cmdline-arg-bracket", ">"     },
+        {"cmdline-arg-bracket", ">"       },
     };
     if (char marker = arg.marker(); marker != '\0') {
         token.push_back({"cmdline-arg-repeat", std::string(1, marker)});

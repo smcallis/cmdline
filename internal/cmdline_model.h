@@ -26,9 +26,9 @@ namespace cmd::internal {
 // `type_name` and `face_name` look alike and are not. The first is the C++ type
 // resolved for this argument, which callers read through args() and nothing in
 // the library displays. The second is what usage styles and prints: the written
-// `:type` when there is one, the argument's own name otherwise. They match for a
-// typed argument and differ for an untyped one, whose type is a string while its
-// name carries the face.
+// `:type` when there is one, the argument's own name otherwise. They match for
+// a typed argument and differ for an untyped one, whose type is a string while
+// its name carries the face.
 struct PosArg {
     ArgSpec spec;
     std::string_view source;
@@ -58,9 +58,9 @@ struct PosArg {
     }
 };
 
-// Describes one option or switch declared by a command-line spec. `type_name` is
-// the resolved C++ type for callers reading opts(), while value_face_name and
-// value_label_name are what usage styles and prints.
+// Describes one option or switch declared by a command-line spec. `type_name`
+// is the resolved C++ type for callers reading opts(), while value_face_name
+// and value_label_name are what usage styles and prints.
 struct Option {
     OptSpec spec;
     std::string_view source;
@@ -109,10 +109,10 @@ struct Option {
         return short_name().empty() ? "" : "-" + std::string(short_name());
     }
 
-    // Returns the implicit negating spelling, or empty when the switch has none.
-    // A declared name that merely begins with "no-" is not a negation, so
-    // callers must compare against this rather than test the token for a "--no-"
-    // prefix.
+    // Returns the implicit negating spelling, or empty when the switch has
+    // none. A declared name that merely begins with "no-" is not a negation, so
+    // callers must compare against this rather than test the token for a
+    // "--no-" prefix.
     std::string negative_form() const {
         return has_negative_form() ? "--no-" + std::string(long_name()) : "";
     }
@@ -181,7 +181,7 @@ inline Option help_option() {
     option.source          = kSource;
     option.type_name       = kDefaultTypeName;
     option.value_face_name = kDefaultTypeName;
-    option.description      = std::string(kHelpDescription);
+    option.description     = std::string(kHelpDescription);
     return option;
 }
 
@@ -200,10 +200,10 @@ struct UsageLines {
 //
 // The switch is not a declaration, so making room for it means extending both
 // the lines and the options they name. It goes ahead of the first option a
-// reader will see, since the blank line under it separates it from what follows.
-// A spec whose every option is hidden has no such place, so it follows the last
-// option line, which keeps it inside the option section rather than after
-// whatever trails it.
+// reader will see, since the blank line under it separates it from what
+// follows. A spec whose every option is hidden has no such place, so it follows
+// the last option line, which keeps it inside the option section rather than
+// after whatever trails it.
 inline UsageLines lines_with_help(
     const std::vector<SpecLine>& lines, const std::vector<Option>& opts) {
     for (const SpecLine& line : lines) {
