@@ -990,6 +990,35 @@ TEST(CmdlineParserTest, RejectsNonIdentifierChoiceValues) {
         escape.error().error_message(), "choice value must be an identifier");
 }
 
+TEST(CmdlineParserTest, ChoiceValuesFollowTheIdentifierDashRules) {
+    // A choice value is an identifier, so a dash may sit between letters but
+    // not doubled or at the end, exactly as an argument or option name.
+    constexpr auto trailing = parse_spec<R"(
+        _Options
+          --mode=[fast-|slow]  Trailing dash.
+    )">();
+    ASSERT_FALSE(trailing.has_value());
+    EXPECT_EQ(
+        trailing.error().error_message(), "choice value must be an identifier");
+
+    constexpr auto consecutive = parse_spec<R"(
+        _Options
+          --mode=[a--b|slow]  Consecutive dash.
+    )">();
+    ASSERT_FALSE(consecutive.has_value());
+    EXPECT_EQ(
+        consecutive.error().error_message(),
+        "choice value must be an identifier");
+
+    // An interior dash is a normal part of an identifier and stays valid.
+    constexpr auto interior = parse_spec<R"(
+        _Options
+          --format=[json|json-lines]  Interior dash.
+    )">();
+    ASSERT_TRUE(interior.has_value());
+    EXPECT_EQ(check_spec(*interior).has_value(), true);
+}
+
 TEST(CmdlineParserTest, RejectsEmptyValueTags) {
     constexpr auto empty_default = parse_spec<R"(
         _Options

@@ -441,12 +441,27 @@ constexpr ParseStatus check_choice_values(
                 ParseError::kInvalidChoiceValue));
         }
 
+        // A choice value is an identifier, the same as an argument or option
+        // name, so a dash may sit between letters but not doubled or at the
+        // end.
         for (size_t i = offset + 1; i < next; ++i) {
             if (!is_identifier_tail(text[i])) {
                 return Unexpected(make_error(
                     spec, TextRange{choices.begin + static_cast<int>(i), 0},
                     ParseError::kInvalidChoiceValue));
             }
+
+            if (text[i] == '-' && i + 1 < next && text[i + 1] == '-') {
+                return Unexpected(make_error(
+                    spec, TextRange{choices.begin + static_cast<int>(i + 1), 0},
+                    ParseError::kInvalidChoiceValue));
+            }
+        }
+
+        if (text[next - 1] == '-') {
+            return Unexpected(make_error(
+                spec, TextRange{choices.begin + static_cast<int>(next - 1), 0},
+                ParseError::kInvalidChoiceValue));
         }
 
         if (next == text.size()) {
