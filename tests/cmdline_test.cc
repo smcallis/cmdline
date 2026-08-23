@@ -2251,7 +2251,7 @@ TEST(CmdlineTest, NegativeNumbersAreOptionValuesInEveryForm) {
           <rest:int>*  Trailing values.
 
         _Options
-          --offset/-o=<int>  Signed offset.
+          --offset/-o=<int>  Signed offset. [default: 4]
           --tag=<int>+       Repeatable signed tags.
     )";
 
@@ -2438,6 +2438,139 @@ TEST(CmdlineTest, RejectsMissingOptionValueAfterOptionToken) {
     EXPECT_EQ(cmdline_error_message(parsed.error()), "--name requires a value");
     EXPECT_TRUE(parsed.error().location.has_location);
     EXPECT_EQ(parsed.error().location.argument_index, 1);
+}
+
+TEST(CmdlineTest, BareDefaultedValueOptionsUseTheirDefaults) {
+    SavedEnv saved("CMDLINE_BARE_OUTPUT");
+    setenv("CMDLINE_BARE_OUTPUT", "from-env.log", 1);
+
+    constexpr char kOutputSpec[] = R"(
+        _Options
+          --output/-o=<file>  Log output. [env: CMDLINE_BARE_OUTPUT] [default: tool.log]
+    )";
+
+    const char* long_argv[] = {"tool", "--output"};
+    auto long_output        = try_parse_cmdline<kOutputSpec>(2, long_argv);
+
+    ASSERT_TRUE(long_output) << cmdline_error_message(long_output.error());
+    EXPECT_EQ(long_output->opt<"--output">(), "tool.log");
+    EXPECT_TRUE(long_output->set<"--output">());
+
+    const char* short_argv[] = {"tool", "-o"};
+    auto short_output        = try_parse_cmdline<kOutputSpec>(2, short_argv);
+
+    ASSERT_TRUE(short_output) << cmdline_error_message(short_output.error());
+    EXPECT_EQ(short_output->opt<"-o">(), "tool.log");
+    EXPECT_TRUE(short_output->set<"-o">());
+}
+
+TEST(CmdlineTest, BareDefaultedTypedOptionsConvertTheirDefaults) {
+    constexpr char kJobsSpec[] = R"(
+        _Options
+          --jobs=<int>  Parallel jobs. [default: 4]
+    )";
+
+    const char* argv[] = {"tool", "--jobs"};
+    auto parsed        = try_parse_cmdline<kJobsSpec>(2, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--jobs">(), 4);
+}
+
+TEST(CmdlineTest, BareDefaultedValueOptionsDoNotConsumeFollowingOptions) {
+    constexpr char kOutputSpec[] = R"(
+        _Options
+          --output=<file>  Log output. [default: tool.log]
+          --verbose        Log verbosely.
+    )";
+
+    const char* argv[] = {"tool", "--output", "--verbose"};
+    auto parsed        = try_parse_cmdline<kOutputSpec>(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--output">(), "tool.log");
+    EXPECT_TRUE(parsed->opt<"--verbose">());
+
+    const char* unknown_argv[] = {"tool", "--output", "--verbse"};
+    auto unknown = try_parse_cmdline<kOutputSpec>(3, unknown_argv);
+
+    ASSERT_FALSE(unknown);
+    EXPECT_EQ(unknown.error().code, ErrorCode::kUnknown);
+    EXPECT_EQ(
+        cmdline_error_message(unknown.error()), "unknown option: --verbse");
+}
+
+TEST(CmdlineTest, BareDefaultedValueOptionsLeaveDoubleDashAsTerminator) {
+    const char* argv[] = {"tool", "--output", "--", "input.txt"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Arguments
+          <input>  Input file.
+
+        _Options
+          --output=<file>  Log output. [default: tool.log]
+    )">(4, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--output">(), "tool.log");
+    EXPECT_EQ(parsed->arg<"input">(), "input.txt");
+}
+
+TEST(CmdlineTest, BareDefaultedValueOptionsLeaveHelpVisible) {
+    const char* argv[] = {"tool", "--output", "--help"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --output=<file>  Log output. [default: tool.log]
+    )">(3, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_TRUE(parsed->help_requested());
+    EXPECT_TRUE(parsed->opt<"--help">());
+}
+
+TEST(CmdlineTest, DefaultedValueOptionsStillAcceptOverrides) {
+    constexpr char kOutputSpec[] = R"(
+        _Options
+          --output=<file>  Log output. [default: tool.log]
+    )";
+
+    const char* separate_argv[] = {"tool", "--output", "custom.log"};
+    auto separate = try_parse_cmdline<kOutputSpec>(3, separate_argv);
+
+    ASSERT_TRUE(separate) << cmdline_error_message(separate.error());
+    EXPECT_EQ(separate->opt<"--output">(), "custom.log");
+
+    const char* inline_argv[] = {"tool", "--output=other.log"};
+    auto inlined              = try_parse_cmdline<kOutputSpec>(2, inline_argv);
+
+    ASSERT_TRUE(inlined) << cmdline_error_message(inlined.error());
+    EXPECT_EQ(inlined->opt<"--output">(), "other.log");
+
+    const char* dash_argv[] = {"tool", "--output=--verbose"};
+    auto dash_value         = try_parse_cmdline<kOutputSpec>(2, dash_argv);
+
+    ASSERT_TRUE(dash_value) << cmdline_error_message(dash_value.error());
+    EXPECT_EQ(dash_value->opt<"--output">(), "--verbose");
+}
+
+TEST(CmdlineTest, BareDefaultedValueOptionsHonorRepeatPolicies) {
+    const char* argv[] = {"tool",    "--first", "initial", "--first",  "--last",
+                          "initial", "--last",  "--tag",   "explicit", "--tag"};
+
+    auto parsed = try_parse_cmdline<R"(
+        _Options
+          --first=<name><  First value. [default: first-default]
+          --last=<name>>   Last value. [default: last-default]
+          --tag=<name>+    Tags. [default: default-a,default-b]
+    )">(10, argv);
+
+    ASSERT_TRUE(parsed) << cmdline_error_message(parsed.error());
+    EXPECT_EQ(parsed->opt<"--first">(), "initial");
+    EXPECT_EQ(parsed->opt<"--last">(), "last-default");
+    EXPECT_EQ(
+        parsed->opt<"--tag">(),
+        (std::vector<std::string>{"explicit", "default-a", "default-b"}));
 }
 
 TEST(CmdlineTest, ValueOptionsConsumeDoubleDashAsValue) {
@@ -2743,6 +2876,18 @@ TEST(CmdlineTest, RejectsRepeatedNonRepeatableOptions) {
         "--name was specified more than once");
     EXPECT_TRUE(repeated_value.error().location.has_location);
     EXPECT_EQ(repeated_value.error().location.argument_index, 4);
+
+    const char* bare_argv[] = {"tool", "--name", "one", "--name"};
+
+    auto repeated_bare = try_parse_cmdline<R"(
+        _Options
+          --name=  Name. [default: anonymous]
+    )">(4, bare_argv);
+
+    ASSERT_FALSE(repeated_bare);
+    EXPECT_EQ(repeated_bare.error().code, ErrorCode::kAlreadySet);
+    EXPECT_TRUE(repeated_bare.error().location.has_location);
+    EXPECT_EQ(repeated_bare.error().location.argument_index, 3);
 }
 
 TEST(CmdlineTest, TryParseCmdlineTreatsHelpAsEscapeHatch) {

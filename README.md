@@ -257,6 +257,22 @@ At runtime, value options support these forms:
 Short value options do not support `-tvalue`, because that conflicts with
 grouped short switches such as `-abc`.
 
+A value option with a `[default: value]` tag may also appear bare. It selects
+the declared default while still counting as present for `set<>()`:
+
+```text
+--output                    Use the declared default
+--output custom.log         Override it
+--output=custom.log         Override it explicitly
+--output --verbose          Use the default, then parse --verbose
+```
+
+A defaulted option is bare when no token follows or the next token is
+option-shaped, including `--`. A following non-option token remains its value.
+A lone `-` and negative numbers are values, not option-shaped tokens. To pass
+an option-shaped value to a defaulted option, use the explicit
+`--output=--prefixed` form.
+
 Options are accessed by exact command-line spelling:
 
 ```cpp
@@ -377,9 +393,9 @@ Accessor return types are derived from the spec:
 argv. This is useful when an option has a default but the program still needs
 to know whether the user explicitly set it.
 
-Value-taking options consume the next token greedily, even if it begins with
-`-` or is exactly `--`. Otherwise, `--` stops option parsing and all remaining
-tokens are positional arguments.
+`--` stops option parsing and makes all remaining tokens positional. A value
+option without a default can consume `--` as its value. A defaulted value
+option instead selects its default and leaves `--` to end option parsing.
 
 Generated usage preserves declaration order. It is colorized when printed to a
 TTY. Set `FORCE_COLOR` to force color output. Set `NO_COLOR` to disable color

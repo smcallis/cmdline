@@ -155,6 +155,16 @@ inline std::string short_option_token(char name) {
     return {'-', name};
 }
 
+// Returns whether a value option selects its default rather than consuming the
+// next token. A lone dash and negative numbers remain values. Callers handle
+// inline values before asking this question.
+inline bool selects_default_value(
+    const Option& option, bool has_next, std::string_view next) {
+    return !option.default_value.empty() &&
+           (!has_next || (next.size() > 1 && next.front() == '-' &&
+                          !is_negative_number(next)));
+}
+
 // Caps how many occurrences of a switch are counted. A single argv token holds
 // as many short switches as it has bytes, so the count is driven by the length
 // of the input rather than by anything the spec bounds. Linux caps one argv
@@ -767,17 +777,24 @@ class Invocation {
     }
 
     // Consumes one option token that takes a value. If no inline value is
-    // present the next argv token is consumed greedily, even when that token is
-    // dash-prefixed or exactly "--".
+    // present the next argv token is consumed greedily. An option with a
+    // declared default selects it when no token follows or the next token is
+    // option-shaped. An option-shaped override uses the inline =value form.
     Expected<Step, CmdlineError> consume_value_option(
         const Option& option, RawOpt& raw, std::string_view option_token,
         const std::optional<std::string>& inline_value, size_t equals) {
         std::string value;
-        ValueLocation value_location = argv_location();
-        int skip                     = 1;
+        ValueLocation value_location;
+        ValueLocation repeat_location = argv_location();
+        int skip                      = 1;
         if (inline_value) {
-            value          = *inline_value;
-            value_location = argv_location_at(equals + 1);
+            value           = *inline_value;
+            value_location  = argv_location_at(equals + 1);
+            repeat_location = value_location;
+
+        } else if (selects_default_value(option, argv_has(1), argv_peek(1))) {
+            value          = option.default_value;
+            value_location = ValueLocation::default_value(value);
 
         } else {
             if (!argv_has(1)) {
@@ -788,13 +805,14 @@ class Invocation {
                     argv_location()));
             }
 
-            value_location = argv_location(1);
-            value          = argv_peek(1);
-            skip           = 2;
+            value_location  = argv_location(1);
+            repeat_location = value_location;
+            value           = argv_peek(1);
+            skip            = 2;
         }
 
         Expected<void, CmdlineError> result =
-            set_value(option, raw, value, value_location);
+            set_value(option, raw, value, value_location, repeat_location);
         if (!result) {
             return Unexpected(result.error());
         }
@@ -857,21 +875,19 @@ class Invocation {
         return {};
     }
 
-    // Records one option value from the command line. Fallback values never
-    // reach here; they are resolved during materialization, which is why
-    // `specified` can be set unconditionally.
-    //
+    // Records one value-option occurrence. A selected default uses the usual
+    // fallback splitting rule before storage.
     // Only retained values are type-checked later, so ignored first/last
     // repeats can safely contain values invalid for the type.
     Expected<void, CmdlineError> set_value(
         const Option& option, RawOpt& raw, std::string value,
-        ValueLocation location) {
+        ValueLocation value_location, const ValueLocation& repeat_location) {
         if (option.repeat() == RepeatPolicy::kError && raw.is_set) {
             return Unexpected(make_error(
                 ErrorCode::kAlreadySet,
                 subject_info(
                     CmdlineErrorType::kRepeatedOption, option.full_name()),
-                location));
+                repeat_location));
         }
 
         if (option.repeat() == RepeatPolicy::kFirst && raw.is_set) {
@@ -887,13 +903,23 @@ class Invocation {
         raw.is_set    = true;
         raw.specified = true;
         raw.count     = std::min(raw.count + 1, kMaxOccurrences);
-        raw.values.push_back({std::move(value), std::move(location)});
+        if (value_location.origin == ValueOrigin::kDefault) {
+            size_t offset = 0;
+            for (std::string& item : fallback_values(option, value)) {
+                const size_t size = item.size();
+                raw.values.push_back(
+                    {std::move(item), value_location.with_offset(offset)});
+                offset += size + 1;
+            }
+        } else {
+            raw.values.push_back({std::move(value), std::move(value_location)});
+        }
         return {};
     }
 
-    // Checks retained argv option values against explicit choice lists before
-    // materialization. Environment and default values are checked later when
-    // they are selected as fallbacks.
+    // Checks retained option values against explicit choice lists before
+    // materialization. Unselected environment and default fallbacks are
+    // checked later if materialization needs them.
     Expected<void, CmdlineError> validate_choices() const {
         for (size_t opt = 0; opt < _opts.size(); ++opt) {
             const Option& option = _opts[opt];
@@ -918,16 +944,19 @@ class Invocation {
     Expected<void, CmdlineError> finish() { return validate_choices(); }
 
     // Returns whether one option token draws its value from the token after
-    // it. Tokens carrying an inline value, and tokens that name no declared
-    // option, consume nothing.
-    bool takes_next_token(std::string_view token) const {
+    // it. Tokens carrying an inline value, tokens that name no declared option,
+    // and bare defaulted options followed by an option-shaped token consume
+    // nothing.
+    bool takes_next_token(
+        std::string_view token, bool has_next, std::string_view next) const {
         if (token.size() < 2 || token.front() != '-' ||
             token.find('=') != std::string_view::npos) {
             return false;
         }
 
         std::optional<size_t> index = find_option_index(token);
-        return index.has_value() && _opts[*index].takes_value();
+        return has_next && index && _opts[*index].takes_value() &&
+               !selects_default_value(_opts[*index], has_next, next);
     }
 
     // Returns whether a short-switch block asks for help. Every other letter
@@ -960,7 +989,10 @@ class Invocation {
                 return true;
             }
 
-            if (takes_next_token(token)) {
+            const bool has_next = index + 1 < _tokens.size();
+            const std::string_view next =
+                has_next ? _tokens[index + 1].text : std::string_view{};
+            if (takes_next_token(token, has_next, next)) {
                 ++index;
             }
         }

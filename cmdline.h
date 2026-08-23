@@ -137,6 +137,11 @@ namespace cmd {
 //
 //     At runtime, value options accept both `--token value` and
 //     `--token=value`. Short value options accept `-t value` and `-t=value`.
+//     A value option with a default may also appear bare. It selects the
+//     declared default when no token follows or the next token is
+//     option-shaped, while a following non-option or inline value overrides
+//     it. Use `--token=-value` when a defaulted option needs an option-shaped
+//     value.
 //
 //     Choices are identifiers separated by `|`. They use the same syntax as
 //     argument, option, and type names, and do not support escaping.
